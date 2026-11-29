@@ -1252,17 +1252,20 @@ PAGES.progress = function () {
     '<div class="pg-cats">' + cats.map((x, k) => { const s = all[k];
       return '<button class="pg-cat' + (x === c && !q ? ' on' : '') + '" onclick="UI.pgC=\'' + esc(x) + '\';UI.pgQ=\'\';render()"><div class="row" style="flex-wrap:nowrap"><b>' + esc(catLabel(x)) + '</b><span class="sp"></span><b>' + pctTxt(s.avg) + '</b></div>' + progBar(s.avg) +
         '<div class="small muted" style="margin-top:3px">' + (s.n ? s.n + ' 項已設合約數量' + (s.done ? '，' + s.done + ' 項完成' : '') : '尚未設定合約數量') + '</div></button>'; }).join('') + '</div>' +
-    '<input class="inp" id="q_pgQ" style="margin-top:12px" placeholder="🔍 搜尋材料（跨全部大類）" value="' + esc(UI.pgQ || '') + '" oninput="UI.pgQ=this.value;rerenderKeep(this)"></div>';
+    '<input class="inp" id="q_pgQ" style="margin-top:12px" placeholder="🔍 搜尋合約名稱或材料（跨全部大類）" value="' + esc(UI.pgQ || '') + '" oninput="UI.pgQ=this.value;rerenderKeep(this)"></div>';
   const ms = q ? matsSorted(m => grp(m) !== SHARED && typeOf(m) === '主材' && matches(m, q)) : inCat(c);
   const withC = ms.filter(m => num(m.合約數量) > 0), noC = ms.filter(m => !(num(m.合約數量) > 0));
   const canSet = can('material');
   const row = m => { const P = progOf(m), u = esc(useUnit(m));
-    return '<tr><td><b>' + esc(m.名稱) + '</b>' + (m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') + (q ? '<br><span class="small muted">' + esc(catLabel(grp(m))) + '</span>' : '') + '</td>' +
+    const cn = contractOf(m);   // 施工進度以合約名稱呈現；沒有合約名稱時用物料名稱
+    return '<tr><td>' + (cn ? '<b>' + esc(cn) + '</b><br><span class="muted small">物料：' + esc(label(m)) + '</span>'
+        : '<b>' + esc(m.名稱) + '</b>' + (m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') + '<br><span class="chip">' + (String(m.合約項目 || '').trim() === PENDING_CONTRACT ? PENDING_CONTRACT : '未填合約名稱') + '</span>') +
+      (q ? '<br><span class="small muted">' + esc(catLabel(grp(m))) + '</span>' : '') + '</td>' +
       '<td class="num">' + (P.c ? fmtN(P.c) + ' ' + u : '<span class="muted">未設定</span>') + '</td><td class="num">' + fmtN(P.b) + ' ' + u + '</td>' +
       '<td class="num">' + (P.c ? (P.c - P.b >= 0 ? fmtN(P.c - P.b) + ' ' + u : '<span style="color:var(--bad)">超出 ' + fmtN(P.b - P.c) + ' ' + u + '</span>') : '—') + '</td>' +
       '<td style="min-width:220px"><div class="row" style="flex-wrap:nowrap;gap:8px"><div style="flex:1">' + progBar(P.p) + '</div><b style="width:56px;text-align:right' + (P.p > 100 ? ';color:var(--bad)' : '') + '">' + pctTxt(P.p) + '</b></div></td>' +
       (canSet ? '<td><button class="btn sm" onclick="setCq(\'' + m.物料ID + '\')">' + (P.c ? '修改' : '設定') + '</button></td>' : '') + '</tr>'; };
-  const head = '<thead><tr><th>材料</th><th class="num">合約數量</th><th class="num">已施工</th><th class="num">剩餘</th><th>進度</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
+  const head = '<thead><tr><th>合約項目</th><th class="num">合約數量</th><th class="num">已施工</th><th class="num">剩餘</th><th>進度</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
   h += '<div class="card"><h2 style="margin-top:0">' + (q ? '搜尋結果' : esc(catLabel(c))) + '</h2>' +
     (withC.length ? '<div class="tbl"><table class="pgt">' + head + '<tbody>' + withC.map(row).join('') + '</tbody></table></div>' : '<div class="empty">' + (ms.length ? '這個大類的材料還沒有設定合約數量' : '沒有材料') + '</div>') +
     (noC.length ? '<details style="margin-top:12px"' + (withC.length ? '' : ' open') + '><summary class="small" style="cursor:pointer">未設定合約數量的材料（' + noC.length + ' 項）' + (canSet ? '— 按「設定」填入合約數量後即可計算進度' : '') + '</summary>' +
