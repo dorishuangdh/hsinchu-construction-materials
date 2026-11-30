@@ -337,10 +337,12 @@ const PO_CHIP = { '請購中': 'warn', '部分到貨': 'pri', '已到貨': 'ok',
 const SHARED = '共用配料';
 const PENDING_CONTRACT = '待合約新增';
 const aliasHtml = m => list(m.別名).length ? '<br><span class="small muted">別名：' + esc(list(m.別名).join('、')) + '</span>' : '';
+const WCAT = '吊管支架';   // 吊管支架大類：施工進度與區域用量都以「換算後總重」計算
+const isW = m => grp(m) === WCAT;
+function woChip(m) { return m && m.工聯單新增 === '是' ? '<span class="chip warn" title="非合約項目，由工聯單新增">📋 工聯單新增' + (m.工聯單號 ? '：' + esc(m.工聯單號) : '') + '</span>' : ''; }
 function contractChip(m) {
   const c = String(m.合約項目 || '').trim();
-  if (!c) return '';
-  return c === PENDING_CONTRACT ? '<span class="chip warn">待合約新增</span>' : '<span class="chip ct" title="合約對應名稱">📄 ' + esc(c) + '</span>';
+  return (!c ? '' : c === PENDING_CONTRACT ? '<span class="chip warn">待合約新增</span>' : '<span class="chip ct" title="合約對應名稱">📄 ' + esc(c) + '</span>') + woChip(m);
 }
 const typeOf = m => m.類型 || (m.大項目 && m.大項目 !== SHARED ? '主材' : '配料');
 const grp = m => (typeOf(m) === '配料' && (!m.大項目 || m.大項目 === SHARED)) ? SHARED : (m.大項目 || '未分類');
@@ -1239,7 +1241,12 @@ function progBar(p, big) {
 PAGES.progress = function () {
   const cats = catsOrdered().filter(c => c !== SHARED);
   const inCat = c => matsSorted(m => grp(m) === c && typeOf(m) === '主材');   // 施工進度只看主材
+  // 吊管支架：所有料件換算成重量（kg）後加總，進度＝已施工總重 ÷ 合約總重
+  const wInfo = c => { const ms0 = inCat(c), ok = ms0.filter(m => num(m.合約數量) > 0 && num(m.單位重量) > 0);
+    const cw = ok.reduce((a, m) => a + num(m.合約數量) * num(m.單位重量), 0), bw = ok.reduce((a, m) => a + builtOf(m.物料ID) * num(m.單位重量), 0);
+    return { n: ok.length, cw: cw, bw: bw, p: cw > 0 ? bw / cw * 100 : null, miss: ms0.filter(m => num(m.合約數量) > 0 && !(num(m.單位重量) > 0)).length }; };
   const stat = c => {
+    if (c === WCAT) { const W = wInfo(c); return { n: W.n, avg: W.p, done: W.p !== null && W.p >= 100 ? W.n : 0, W: W }; }
     const ps = inCat(c).map(progOf).filter(x => x.p !== null);
     return { n: ps.length, avg: ps.length ? ps.reduce((a, x) => a + Math.min(x.p, 100), 0) / ps.length : null, done: ps.filter(x => x.p >= 100).length };
   };
@@ -1251,7 +1258,7 @@ PAGES.progress = function () {
     '<div class="pg-all"><div><div class="small muted">整體平均進度（已設合約數量的材料）</div><div class="pg-big">' + pctTxt(overall) + '</div></div>' + progBar(overall, true) + '</div>' +
     '<div class="pg-cats">' + cats.map((x, k) => { const s = all[k];
       return '<button class="pg-cat' + (x === c && !q ? ' on' : '') + '" onclick="UI.pgC=\'' + esc(x) + '\';UI.pgQ=\'\';render()"><div class="row" style="flex-wrap:nowrap"><b>' + esc(catLabel(x)) + '</b><span class="sp"></span><b>' + pctTxt(s.avg) + '</b></div>' + progBar(s.avg) +
-        '<div class="small muted" style="margin-top:3px">' + (s.n ? s.n + ' 項已設合約數量' + (s.done ? '，' + s.done + ' 項完成' : '') : '尚未設定合約數量') + '</div></button>'; }).join('') + '</div>' +
+        '<div class="small muted" style="margin-top:3px">' + (s.W ? (s.W.n ? '總重 ' + fmtN(s.W.bw) + ' / ' + fmtN(s.W.cw) + ' kg（' + s.W.n + ' 項）' : '尚未設定合約數量與單位重量') : s.n ? s.n + ' 項已設合約數量' + (s.done ? '，' + s.done + ' 項完成' : '') : '尚未設定合約數量') + '</div></button>'; }).join('') + '</div>' +
     '<input class="inp" id="q_pgQ" style="margin-top:12px" placeholder="🔍 搜尋合約名稱或材料（跨全部大類）" value="' + esc(UI.pgQ || '') + '" oninput="UI.pgQ=this.value;rerenderKeep(this)"></div>';
   const ms = q ? matsSorted(m => grp(m) !== SHARED && typeOf(m) === '主材' && matches(m, q)) : inCat(c);
   const withC = ms.filter(m => num(m.合約數量) > 0), noC = ms.filter(m => !(num(m.合約數量) > 0));
@@ -1259,17 +1266,30 @@ PAGES.progress = function () {
   const row = m => { const P = progOf(m), u = esc(useUnit(m));
     const cn = contractOf(m);   // 施工進度以合約名稱呈現；沒有合約名稱時用物料名稱
     return '<tr><td>' + (cn ? '<b>' + esc(cn) + '</b><br><span class="muted small">物料：' + esc(label(m)) + '</span>'
-        : '<b>' + esc(m.名稱) + '</b>' + (m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') + '<br><span class="chip">' + (String(m.合約項目 || '').trim() === PENDING_CONTRACT ? PENDING_CONTRACT : '未填合約名稱') + '</span>') +
-      (q ? '<br><span class="small muted">' + esc(catLabel(grp(m))) + '</span>' : '') + '</td>' +
+        : '<b>' + esc(m.名稱) + '</b>' + (m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') + '<br><span class="chip">' + (String(m.合約項目 || '').trim() === PENDING_CONTRACT ? PENDING_CONTRACT : '未填合約名稱') + '</span>') + (woChip(m) ? '<br>' + woChip(m) : '') +
+      (q && isW(m) ? '<br><span class="chip pri">吊管支架依總重計算</span>' : '') + (q ? '<br><span class="small muted">' + esc(catLabel(grp(m))) + '</span>' : '') + '</td>' +
       '<td class="num">' + (P.c ? fmtN(P.c) + ' ' + u : '<span class="muted">未設定</span>') + '</td><td class="num">' + fmtN(P.b) + ' ' + u + '</td>' +
       '<td class="num">' + (P.c ? (P.c - P.b >= 0 ? fmtN(P.c - P.b) + ' ' + u : '<span style="color:var(--bad)">超出 ' + fmtN(P.b - P.c) + ' ' + u + '</span>') : '—') + '</td>' +
       '<td style="min-width:220px"><div class="row" style="flex-wrap:nowrap;gap:8px"><div style="flex:1">' + progBar(P.p) + '</div><b style="width:56px;text-align:right' + (P.p > 100 ? ';color:var(--bad)' : '') + '">' + pctTxt(P.p) + '</b></div></td>' +
       (canSet ? '<td><button class="btn sm" onclick="setCq(\'' + m.物料ID + '\')">' + (P.c ? '修改' : '設定') + '</button></td>' : '') + '</tr>'; };
+  const W = !q && c === WCAT ? wInfo(c) : null;
+  const tw = W ? W.cw : 0, kg = x => fmtN(x) + ' kg';
+  const rowW = m => { const u = esc(useUnit(m)), w = num(m.單位重量), cq = num(m.合約數量), b = builtOf(m.物料ID);
+    return row(m).replace(/<td class="num">[\s\S]*$/, '') +
+      '<td class="num">' + (cq ? fmtN(cq) + ' ' + u : '<span class="muted">未設定</span>') + '</td><td class="num">' + fmtN(b) + ' ' + u + '</td>' +
+      '<td class="num">' + (w ? fmtN(w) + ' kg/' + u : '<span style="color:var(--bad)">缺單位重量</span>') + '</td>' +
+      '<td class="num">' + (cq && w ? kg(cq * w) : '—') + '</td><td class="num">' + (w ? kg(b * w) : '—') + '</td>' +
+      '<td class="num">' + (cq && w && tw ? (cq * w / tw * 100).toFixed(1) + '%' : '—') + '</td>' +
+      (canSet ? '<td><button class="btn sm" onclick="setCq(\'' + m.物料ID + '\')">' + (cq ? '修改' : '設定') + '</button></td>' : '') + '</tr>'; };
+  const headW = '<thead><tr><th>合約項目</th><th class="num">合約數量</th><th class="num">已施工</th><th class="num">單位重量</th><th class="num">合約重量</th><th class="num">已施工重量</th><th class="num">佔合約總重</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
   const head = '<thead><tr><th>合約項目</th><th class="num">合約數量</th><th class="num">已施工</th><th class="num">剩餘</th><th>進度</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
   h += '<div class="card"><h2 style="margin-top:0">' + (q ? '搜尋結果' : esc(catLabel(c))) + '</h2>' +
-    (withC.length ? '<div class="tbl"><table class="pgt">' + head + '<tbody>' + withC.map(row).join('') + '</tbody></table></div>' : '<div class="empty">' + (ms.length ? '這個大類的材料還沒有設定合約數量' : '沒有材料') + '</div>') +
+    (W ? '<div class="pg-all" style="margin:10px 0"><div><div class="small muted">吊管支架總重進度（所有料件換算後加總）</div><div class="pg-big">' + pctTxt(W.p) + '</div>' +
+      '<div class="small">已施工 <b>' + kg(W.bw) + '</b> ／ 合約 <b>' + kg(W.cw) + '</b>　' + (W.cw - W.bw >= 0 ? '剩餘 ' + kg(W.cw - W.bw) : '<span style="color:var(--bad)">超出 ' + kg(W.bw - W.cw) + '</span>') + '</div>' +
+      (W.miss ? '<div class="small" style="color:var(--bad)">有 ' + W.miss + ' 項已設合約數量但缺「單位重量」，未納入總重，請到材料管理補上</div>' : '') + '</div>' + progBar(W.p, true) + '</div>' : '') +
+    (withC.length ? '<div class="tbl"><table class="pgt">' + (W ? headW : head) + '<tbody>' + withC.map(W ? rowW : row).join('') + '</tbody></table></div>' : '<div class="empty">' + (ms.length ? '這個大類的材料還沒有設定合約數量' : '沒有材料') + '</div>') +
     (noC.length ? '<details style="margin-top:12px"' + (withC.length ? '' : ' open') + '><summary class="small" style="cursor:pointer">未設定合約數量的材料（' + noC.length + ' 項）' + (canSet ? '— 按「設定」填入合約數量後即可計算進度' : '') + '</summary>' +
-      '<div class="tbl"><table class="pgt">' + head + '<tbody>' + noC.map(row).join('') + '</tbody></table></div></details>' : '') + '</div>';
+      '<div class="tbl"><table class="pgt">' + (W ? headW : head) + '<tbody>' + noC.map(W ? rowW : row).join('') + '</tbody></table></div></details>' : '') + '</div>';
   return h;
 };
 function setCq(mid) {
@@ -1504,7 +1524,7 @@ PAGES.record = function () {
     const arrived = bs.length || st.inQ;
     const vs = Object.keys(st.v);
     rows += '<tr class="clickable" onclick="toggleSet(UI.openR,\'' + m.物料ID + '\')"><td><span class="caret" style="' + (open ? 'transform:rotate(90deg)' : '') + '">▶</span> <span class="mname ' + (arrived ? 'arrived' : 'notyet') + '">' + esc(m.名稱) + '</span>' +
-      (m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') + (arrived ? '' : ' <span class="chip">尚未進場</span>') + (m.合約項目 ? ' ' + contractChip(m) : '') + (list(m.別名).length ? ' <span class="small muted">（' + esc(list(m.別名).join('、')) + '）</span>' : '') + '</td><td>' + esc(m.單位) +
+      (m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') + (arrived ? '' : ' <span class="chip">尚未進場</span>') + ((m.合約項目 || m.工聯單新增 === '是') ? ' ' + contractChip(m) : '') + (list(m.別名).length ? ' <span class="small muted">（' + esc(list(m.別名).join('、')) + '）</span>' : '') + '</td><td>' + esc(m.單位) +
       '</td><td class="num">' + fmtN(st.inQ) + '</td><td class="num">' + fmtN(st.outQ) + '</td><td class="num"><b>' + fmtN(st.total) + '</b>' + (vs.length ? ' <span class="chip pri">分項 ' + vs.length + '</span>' : '') + '</td><td class="num">' + bs.length + '</td></tr>';
     if (open) rows += '<tr class="sub"><td colspan="6">' + recordDetail(m) + '</td></tr>';
   });
@@ -1571,11 +1591,13 @@ function recordArea() {
     keys.forEach(k => {
       const a = areas[k], rows = sortRows(Object.values(a.mats)), open = !UI.raClosed || !UI.raClosed.has(k);
       const tw = rows.reduce((s2, r) => s2 + (wOf(r) || 0), 0);
+      const wr = rows.filter(r => IX.mat[r.id] && isW(IX.mat[r.id])), wtw = wr.reduce((s2, r) => s2 + (wOf(r) || 0), 0), wmiss = wr.filter(r => wOf(r) == null).length;
       if (hasSite && a.site !== curSite) { curSite = a.site; body += '<div class="catttl">工地：' + esc(a.site) + '</div>'; }
       body += '<div class="fold' + (open ? ' open' : '') + '"><div class="hd" data-k="' + esc(k) + '" onclick="raToggle(this.dataset.k)"><span class="caret">▶</span><b>' + esc(a.place) + '</b>' +
-        '<span class="muted small">' + rows.length + ' 項材料・' + a.n + ' 筆領用</span><span class="sp"></span>' + (tw ? '<span class="chip">' + fmtN(tw) + ' kg</span>' : '') + '</div>' +
+        '<span class="muted small">' + rows.length + ' 項材料・' + a.n + ' 筆領用</span><span class="sp"></span>' + (wr.length ? '<span class="chip pri">吊管支架總重 ' + fmtN(wtw) + ' kg</span> ' : '') + (tw ? '<span class="chip">' + fmtN(tw) + ' kg</span>' : '') + '</div>' +
         (open ? '<div class="bd tbl"><table><thead><tr><th>材料</th><th class="num">扣料數量</th><th class="num">實際使用量</th><th class="num">餘料增減</th><th class="num">使用重量</th><th class="num">筆數</th></tr></thead><tbody>' +
-          rows.map(r => rowHtml(r)).join('') + '</tbody></table></div>' : '') + '</div>';
+          rows.map(r => rowHtml(r)).join('') +
+          (wr.length ? '<tr class="gh"><td colspan="4"><b>吊管支架合計</b>（' + wr.length + ' 項料件換算總重' + (wmiss ? '，<span style="color:var(--bad)">' + wmiss + ' 項缺單位重量未計入</span>' : '') + '）</td><td class="num"><b>' + fmtN(wtw) + ' kg</b></td><td></td></tr>' : '') + '</tbody></table></div>' : '') + '</div>';
     });
   } else {
     // 依材料：各材料在各區域的使用量
@@ -1800,6 +1822,8 @@ function openMaterialForm(id) {
     '<label>合約對應名稱（選填）</label><div class="row"><input class="inp" style="flex:1" id="mfCt" list="mfCtDl" value="' + v('合約項目') + '" placeholder="填入合約中的項目名稱，或標記待合約新增">' +
     '<datalist id="mfCtDl">' + uniq((D.materials || []).map(x => x.合約項目).filter(x => x && x !== PENDING_CONTRACT)).map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
     '<button class="btn" type="button" onclick="$(\'#mfCt\').value=PENDING_CONTRACT">🏷 待合約新增</button></div>' +
+    '<label class="chk" style="margin-top:10px"><input type="checkbox" id="mfWo"' + (m && m.工聯單新增 === '是' ? ' checked' : '') + ' onchange="$(\'#mfWoBox\').classList.toggle(\'hide\',!this.checked)"> 📋 工聯單新增（非合約項目）</label>' +
+    '<div id="mfWoBox" class="' + (m && m.工聯單新增 === '是' ? '' : 'hide') + '"><label>工聯單號</label><input class="inp" id="mfWoNo" value="' + v('工聯單號') + '" placeholder="填入工聯單單號"></div>' +
     '<label>合約數量（選填，施工進度用）</label><div class="row"><input class="inp" style="width:160px" type="number" step="any" min="0" id="mfCq" value="' + v('合約數量') + '" placeholder="例：36039">' +
     '<span id="mfCqU">' + esc(m ? useUnit(m) : '') + '</span><span class="small muted">以換算單位計（例：PVC管填米數）；沒有換算單位則用單位。施工進度＝已施工量 ÷ 合約數量</span></div>' +
     '<div class="grid2"><div><label>單位 ＊</label>' + selNew('mfUnit', allUnits(), m ? m.單位 : '') + '</div>' +
@@ -1902,7 +1926,7 @@ function mfPayload() {
   return { 物料ID: MF.id, 名稱: $('#mfName').value, 規格: $('#mfSpec').value, 單位: selVal('mfUnit'), 類型: mfType(), 大項目: $('#mfCat').value,
     換算係數: $('#mfCf').value, 換算單位: $('#mfCu').value, 包裝單位: $('#mfPu').value.trim(), 包裝數量: $('#mfPn').value, 單位重量: $('#mfW').value, 線束類: $('#mfWire').checked, 存放位置: MF.locs, 分項: MF.vars, 別名: MF.alias, 照片: MF.photos.slice(),
     初始數量: MF.vars.length ? 0 : num(MF.init['']), 初始分項: MF.vars.length ? MF.vars.reduce((o, k) => { if (num(MF.init[k]) > 0) o[k] = num(MF.init[k]); return o; }, {}) : null,
-    需自檢: $('#mfInsp').checked, 供應商: $('#mfSup').value, 購買流程: $('#mfFlow').value, 合約項目: $('#mfCt').value.trim(), 合約數量: $('#mfCq').value, 備註: $('#mfNote').value };
+    需自檢: $('#mfInsp').checked, 供應商: $('#mfSup').value, 購買流程: $('#mfFlow').value, 合約項目: $('#mfCt').value.trim(), 合約數量: $('#mfCq').value, 工聯單新增: $('#mfWo').checked, 工聯單號: $('#mfWoNo').value.trim(), 備註: $('#mfNote').value };
 }
 async function mfSave(thenLock) {
   const p = mfPayload();
