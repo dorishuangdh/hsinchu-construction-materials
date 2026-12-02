@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-02.8';   // 前端版本
+const APP_VER = '2026-12-02.9';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部' };
 
@@ -278,6 +278,7 @@ function ask(title, opt) {
   return new Promise(res => {
     window.__askRes = v => { closeModal(); res(v); };
     openModal('<h2>' + esc(title) + '</h2>' + (opt.msg ? '<p class="muted">' + esc(opt.msg) + '</p>' : '') +
+      (opt.html ? '<div>' + opt.html + '</div>' : '') +
       (opt.input ? (opt.multi ? '<textarea class="inp" id="askv">' + esc(opt.value || '') + '</textarea>' : '<input class="inp" id="askv" value="' + esc(opt.value || '') + '" placeholder="' + esc(opt.ph || '') + '">') : '') +
       '<div class="row end" style="margin-top:16px"><button class="btn" onclick="__askRes(null)">取消</button>' +
       '<button class="btn ' + (opt.danger ? 'bad' : 'pri') + '" onclick="__askRes(' + (opt.input ? "document.getElementById(\'askv\').value" : 'true') + ')">' + esc(opt.ok || '確定') + '</button></div>');
@@ -331,8 +332,10 @@ function index() {
     (IX.tBy[t.物料ID] = IX.tBy[t.物料ID] || []).push(t);
     if (t.類型 === '區域分配' || t.類型 === '移倉') return;   // 期初區域用量補登、移倉：不影響總庫存
     const s = IX.stock[t.物料ID] || (IX.stock[t.物料ID] = { total: 0, v: {}, inQ: 0, outQ: 0 });
-    const q = num(t.數量), sg = t.類型 === '領出' ? -1 : 1;
-    s.total += sg * q; if (sg > 0) s.inQ += q; else s.outQ += q;
+    const q = num(t.數量), sg = (t.類型 === '領出' || t.類型 === '盤虧') ? -1 : 1;
+    s.total += sg * q;
+    if (t.類型 === '盤盈' || t.類型 === '盤虧') return;   // 盤點調整：只改庫存，不算進場／領用
+    if (sg > 0) s.inQ += q; else s.outQ += q;
     const o = pj(t.分項明細); if (o) Object.keys(o).forEach(k => s.v[k] = (s.v[k] || 0) + sg * num(o[k]));
   });
   (D.batches || []).forEach(b => { IX.bat[b.批次ID] = b; (IX.bBy[b.物料ID] = IX.bBy[b.物料ID] || []).push(b); });
@@ -690,6 +693,7 @@ const PAGES = {}, AFTER = {};
 
 /* ---------- 庫存總覽 ---------- */
 PAGES.stock = function () {
+  if (UI.stk) return stkView();
   const q = (UI.stQ || '').trim();
   const all = matsSorted();
   const cats = catsOrdered().filter(x => all.some(m => grp(m) === x));
@@ -714,13 +718,72 @@ PAGES.stock = function () {
   }, null, !q);
   const btns = '<div class="cats" style="margin-top:12px">' + cats.map(x => '<button class="' + (!q && x === c ? 'on' : '') + '" data-c="' + esc(x) + '" onclick="UI.stC=this.dataset.c;UI.stQ=\'\';render()">' +
     esc(catLabel(x)) + ' <span class="cn">' + all.filter(m => grp(m) === x).length + '</span></button>').join('') + '</div>';
-  return '<div class="card"><div class="row"><h2 style="margin:0">庫存總覽</h2><span class="sp"></span><span class="muted small">共 ' + all.length + ' 項</span></div>' +
+  return '<div class="card"><div class="row"><h2 style="margin:0">庫存總覽</h2><span class="sp"></span><span class="muted small">共 ' + all.length + ' 項</span>' + (can('receive') && can('issue') ? '<button class="btn pri" style="margin-left:8px" onclick="stkStart()">📋 總盤點</button>' : '') + '</div>' +
     '<input class="inp" style="margin-top:10px" placeholder="🔍 搜尋全部大類的材料（名稱、別名、規格、合約）" value="' + esc(q) + '" id="q_stQ" oninput="UI.stQ=this.value;rerenderKeep(this)">' + btns +
     (q ? '<div class="small muted" style="margin:4px 0 8px">搜尋「' + esc(q) + '」：共 ' + ms.length + ' 項（全部大類）　<a href="#" onclick="UI.stQ=\'\';render();return false">清除搜尋</a></div>'
        : '<h3 style="margin:6px 0 8px">' + esc(catLabel(c)) + '　<span class="muted small" style="font-weight:400">' + ms.length + ' 項</span></h3>') +
     '<div class="tbl"><table class="stk"><thead><tr><th></th><th>名稱／規格</th><th>存放位置／數量</th><th class="num">實際庫存</th><th class="num">在途</th><th class="num">總數量（換算）</th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="6" class="empty">' + (q ? '找不到符合的材料' : '尚無物料') + '</td></tr>') + '</tbody></table></div></div>';
 };
+/* ---------- 總盤點：輸入實盤數量，直接以差額盤盈（加）／盤虧（扣） ---------- */
+function stkStart() { UI.stk = { c: {}, note: '', date: '' }; UI.stkQ = ''; render(); window.scrollTo(0, 0); }
+function stkCancel() { UI.stk = null; render(); }
+function stkDiff(m) {
+  const v = UI.stk.c[m.物料ID]; if (v === '' || v == null || isNaN(Number(v))) return null;
+  return Math.round((Number(v) - stockOf(m.物料ID).total) * 10000) / 10000;
+}
+function stkDiffHtml(m) {
+  const d = stkDiff(m); if (d == null) return '<span class="muted">—</span>';
+  if (Math.abs(d) < 1e-9) return '<span class="chip ok">相符</span>';
+  return '<b style="color:' + (d > 0 ? 'var(--ok,#1a7f37)' : 'var(--bad)') + '">' + (d > 0 ? '＋' : '－') + fmtN(Math.abs(d)) + '</b> ' + esc(m.單位) + '<br><span class="small muted">' + (d > 0 ? '盤盈・加庫存' : '盤虧・扣庫存') + '</span>';
+}
+function stkSet(el) {
+  const id = el.dataset.id; UI.stk.c[id] = el.value;
+  const m = IX.mat[id], c = document.getElementById('stkd_' + id); if (c) c.innerHTML = stkDiffHtml(m);
+  const n = stkChanges().length, b = document.getElementById('stkBtn'); if (b) { b.textContent = '套用盤差（' + n + ' 項）'; b.disabled = !n; }
+}
+function stkChanges() { return matsSorted().filter(m => { const d = stkDiff(m); return d != null && Math.abs(d) > 1e-9; }); }
+function stkView() {
+  const q = (UI.stkQ || '').trim();
+  const all = matsSorted();
+  const cats = catsOrdered().filter(x => all.some(m => grp(m) === x));
+  if (!UI.stC || cats.indexOf(UI.stC) < 0) UI.stC = cats[0] || '';
+  const c = UI.stC, ms = all.filter(m => q ? matches(m, q) : grp(m) === c);
+  const cnt = x => all.filter(m => grp(m) === x && stkDiff(m) != null).length;
+  const rows = ms.map(m => {
+    const st = stockOf(m.物料ID), v = UI.stk.c[m.物料ID];
+    const hasV = Object.keys(st.v).some(k => Math.abs(st.v[k]) > 1e-9);
+    return '<tr><td><b>' + esc(m.名稱) + '</b>' + (m.規格 ? '<br><span class="muted small">' + esc(m.規格) + '</span>' : '') + (hasV ? '<br><span class="small" style="color:var(--warn)">有顏色分項：盤差只調總數，分項請另行檢查</span>' : '') + '</td>' +
+      '<td class="num" data-l="系統庫存"><b>' + fmtN(st.total) + '</b> ' + esc(m.單位) + '</td>' +
+      '<td class="num" data-l="實盤數量"><input class="inp" type="number" inputmode="decimal" step="any" min="0" style="width:110px;text-align:right" data-id="' + m.物料ID + '" value="' + esc(v == null ? '' : v) + '" oninput="stkSet(this)"> ' + esc(m.單位) +
+      '<br><a href="#" class="small" data-id="' + m.物料ID + '" onclick="stkSame(this);return false">＝系統</a></td>' +
+      '<td class="num" id="stkd_' + m.物料ID + '" data-l="差異">' + stkDiffHtml(m) + '</td></tr>';
+  }).join('');
+  const btns = '<div class="cats" style="margin-top:12px">' + cats.map(x => '<button class="' + (!q && x === c ? 'on' : '') + '" data-c="' + esc(x) + '" onclick="UI.stC=this.dataset.c;UI.stkQ=\'\';render()">' +
+    esc(catLabel(x)) + ' <span class="cn">' + (cnt(x) ? cnt(x) + '/' : '') + all.filter(m => grp(m) === x).length + '</span></button>').join('') + '</div>';
+  const n = stkChanges().length;
+  return '<div class="card"><div class="row"><h2 style="margin:0">📋 總盤點</h2><span class="sp"></span><button class="btn" onclick="stkCancel()">取消盤點</button></div>' +
+    '<div class="small muted" style="margin:6px 0">依分類逐項輸入「實際清點數量」，沒輸入的不調整。按「套用盤差」後，實盤比系統多的記為<b>盤盈</b>（加庫存），少的記為<b>盤虧</b>（扣庫存）；只調庫存，不算進場、不影響請款與送審，可在異動紀錄「盤點」查到。</div>' +
+    '<input class="inp" placeholder="🔍 搜尋全部大類的材料" value="' + esc(q) + '" id="q_stkQ" oninput="UI.stkQ=this.value;rerenderKeep(this)">' + btns +
+    '<div class="tbl" style="margin-top:8px"><table class="stk"><thead><tr><th>名稱／規格</th><th class="num">系統庫存</th><th class="num">實盤數量</th><th class="num">差異</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="4" class="empty">沒有符合的材料</td></tr>') + '</tbody></table></div>' +
+    '<div class="grid2" style="margin-top:12px"><div><label class="small muted">盤點日期</label><input type="date" class="inp" max="' + today() + '" value="' + esc(UI.stk.date || today()) + '" onchange="UI.stk.date=this.value"></div>' +
+    '<div><label class="small muted">備註（例：2026 年底總盤點）</label><input class="inp" value="' + esc(UI.stk.note) + '" oninput="UI.stk.note=this.value"></div></div>' +
+    '<div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn pri big" id="stkBtn" ' + (n ? '' : 'disabled') + ' onclick="stkApply()">套用盤差（' + n + ' 項）</button></div></div>';
+}
+function stkSame(a) { const m = IX.mat[a.dataset.id]; UI.stk.c[m.物料ID] = String(stockOf(m.物料ID).total); render(); }
+async function stkApply() {
+  const ch = stkChanges(); if (!ch.length) return toast('沒有差異需要調整', 'err');
+  const up = ch.filter(m => stkDiff(m) > 0).length, dn = ch.length - up;
+  const lines = ch.slice(0, 12).map(m => esc(label(m)) + '：' + fmtN(stockOf(m.物料ID).total) + ' → ' + fmtN(UI.stk.c[m.物料ID]) + ' ' + esc(m.單位)).join('<br>') + (ch.length > 12 ? '<br>…等共 ' + ch.length + ' 項' : '');
+  const ok = await ask('確認套用盤差？', { html: '盤盈（加庫存）' + up + ' 項、盤虧（扣庫存）' + dn + ' 項。<br><div class="small" style="margin-top:6px">' + lines + '</div>', ok: '確認套用' });
+  if (!ok) return;
+  try {
+    const r = await call('stocktake', { items: ch.map(m => ({ materialId: m.物料ID, actual: UI.stk.c[m.物料ID] })), date: UI.stk.date, note: UI.stk.note });
+    if (r && r.__boot) setData(r.__boot);
+    UI.stk = null; toast('已套用盤差：盤盈 ' + up + ' 項、盤虧 ' + dn + ' 項'); render();
+  } catch (e) { toast(e.message, 'err'); }
+}
 /** 搜尋框輸入時重新整理畫面：中文輸入法組字中不更新，停止輸入 0.3 秒後才更新，並把游標放回原位 */
 function rerenderKeep(el) {
   if (el.__ime) return;
@@ -1633,7 +1696,7 @@ function locStockOf(mid) {
     if (t.類型 === '區域分配') return;
     const k = String(t.存放位置 || '').trim(), q = num(t.數量);
     if (t.類型 === '移倉') { r[k] = (r[k] || 0) - q; const d = String(t.目的位置 || '').trim(); r[d] = (r[d] || 0) + q; return; }
-    r[k] = (r[k] || 0) + (t.類型 === '領出' ? -q : q);
+    r[k] = (r[k] || 0) + (t.類型 === '領出' || t.類型 === '盤虧' ? -q : q);
   });
   return r;
 }
@@ -2015,18 +2078,18 @@ function toggleSet(set, id) { set.has(id) ? set.delete(id) : set.add(id); render
 /* ---------- 異動紀錄 ---------- */
 PAGES.log = function () {
   const q = (UI.lgQ || '').toLowerCase(), tp = UI.logType, f = UI.lgF || '', t2 = UI.lgT || '';
-  const all = (D.txns || []).slice().sort(byTimeDesc).filter(t => (tp === '全部' || t.類型 === tp) &&
+  const all = (D.txns || []).slice().sort(byTimeDesc).filter(t => (tp === '全部' || t.類型 === tp || (tp === '盤點' && (t.類型 === '盤盈' || t.類型 === '盤虧'))) &&
     (!q || hit(t.物料名稱 + ' ' + t.人員 + ' ' + t.工地 + ' ' + t.施工地點 + ' ' + t.備註, q)) &&
     (!f || t.時間.slice(0, 10) >= f) && (!t2 || t.時間.slice(0, 10) <= t2));
   const rows = all.slice(0, 500).map(t => {
     const m = IX.mat[t.物料ID];
-    return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td><span class="chip ' + (t.類型 === '領出' ? 'warn' : t.類型 === '區域分配' || t.類型 === '移倉' ? 'pri' : 'ok') + '">' + esc(t.類型 === '區域分配' ? '期初區域用量' : t.類型) + '</span></td><td>' + esc(m ? label(m) : t.物料名稱) +
-      '</td><td class="num">' + (t.類型 === '移倉' ? '⇄ ' + fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') + '<br><span class="small muted">不影響總庫存</span>' : t.類型 === '區域分配' ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') + '<br><span class="small muted">不影響庫存</span>' : t.類型 === '領出' && !(num(t.數量) > 0) ? '<span class="muted">未扣料</span>' : (t.類型 === '領出' ? '−' : '+') + fmtN(t.數量) + ' ' + esc(m ? m.單位 : '')) + (t.分項明細 ? '<br><span class="small muted">' + esc(vText(pj(t.分項明細))) + '</span>' : '') +
+    return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td><span class="chip ' + (t.類型 === '領出' || t.類型 === '盤虧' ? 'warn' : t.類型 === '區域分配' || t.類型 === '移倉' || t.類型 === '盤盈' ? 'pri' : 'ok') + '">' + esc(t.類型 === '區域分配' ? '期初區域用量' : t.類型) + '</span></td><td>' + esc(m ? label(m) : t.物料名稱) +
+      '</td><td class="num">' + (t.類型 === '移倉' ? '⇄ ' + fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') + '<br><span class="small muted">不影響總庫存</span>' : t.類型 === '區域分配' ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') + '<br><span class="small muted">不影響庫存</span>' : t.類型 === '領出' && !(num(t.數量) > 0) ? '<span class="muted">未扣料</span>' : (t.類型 === '領出' || t.類型 === '盤虧' ? '−' : '+') + fmtN(t.數量) + ' ' + esc(m ? m.單位 : '')) + (t.分項明細 ? '<br><span class="small muted">' + esc(vText(pj(t.分項明細))) + '</span>' : '') +
       (num(t.實際用量) > 0 ? '<br><span class="small muted">實際使用 ' + fmtN(t.實際用量) + ' ' + esc(useUnit(m)) + (pj(t.實際用量明細) ? '（' + esc(vText(pj(t.實際用量明細))) + '）' : '') + '</span>' : '') +
       '</td><td class="small">' + esc(t.人員) + '</td><td class="small">' + (t.類型 === '移倉' ? esc(t.存放位置 || '未指定位置') + ' → <b>' + esc(t.目的位置) + '</b>' : esc([t.存放位置, t.工地, t.施工地點].filter(Boolean).join('／'))) + '</td><td class="small muted">' + esc(t.備註) + '</td>' +
       (isAdmin() ? '<td><button class="btn sm bad" onclick="delTxn(\'' + t.異動ID + '\')">刪除</button></td>' : '') + '</tr>';
   }).join('');
-  return '<div class="card"><h2>異動紀錄</h2><div class="grid2"><div class="tabs" style="margin:0">' + ['全部', '入庫', '領出', '移倉', '期初', '區域分配'].map(x =>
+  return '<div class="card"><h2>異動紀錄</h2><div class="grid2"><div class="tabs" style="margin:0">' + ['全部', '入庫', '領出', '移倉', '盤點', '期初', '區域分配'].map(x =>
       '<button class="' + (x === tp ? 'on' : '') + '" onclick="UI.logType=\'' + x + '\';render()">' + x + '</button>').join('') + '</div>' +
     '<input class="inp" placeholder="🔍 物料、人員、工地、備註" value="' + esc(UI.lgQ || '') + '" id="q_lgQ" oninput="UI.lgQ=this.value;rerenderKeep(this)"></div>' +
     '<div class="row" style="margin-top:8px"><span class="small muted">日期</span><input type="date" class="inp" style="width:auto" value="' + esc(f) + '" onchange="UI.lgF=this.value;render()"><span>～</span>' +
