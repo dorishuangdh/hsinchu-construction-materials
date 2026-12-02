@@ -224,6 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
+const APP_VER = '2026-12-02.4';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部' };
 
@@ -473,9 +474,10 @@ const isAdmin = () => !!(D.me && D.me.角色 === '管理員');
 function render() {
   if (!D) return;
   $('#ttl').textContent = D.title;
-  $('#userbox').innerHTML = D.me
+  const verTxt = '<span style="opacity:.55;font-size:11.5px" title="前端＝index.html、後端＝Code.gs；兩個都要是最新版本">前端 ' + APP_VER + '｜後端 ' + esc(D.version || '舊版（尚未部署新版本）') + '</span>';
+  $('#userbox').innerHTML = verTxt + (D.me
     ? '<span>👤 ' + esc(D.me.顯示名稱) + (isAdmin() ? '（管理員）' : '') + '</span><button onclick="openChangePw()">改密碼</button><button onclick="logout()">登出</button>'
-    : '<span style="opacity:.8">未登入</span><button onclick="openLogin()">登入</button>';
+    : '<span style="opacity:.8">未登入</span><button onclick="openLogin()">登入</button>');
   $('#nav').innerHTML = D.pages.filter(p => p.allowed || !D.me).map(p => '<button class="' + (p.id === PAGE ? 'on' : '') + '" onclick="go(\'' + p.id + '\')">' + esc(p.name) +
     (!p.allowed ? '<span class="lk">🔒</span>' : '') + '</button>').join('');
   const pg = D.pages.find(p => p.id === PAGE) || D.pages[0];
@@ -1329,14 +1331,13 @@ const ring = (p, sz) => { const r = 46, C = 2 * Math.PI * r, w = p === null ? 0 
 function progTop(overall, groups) {
   const mats = [].concat(...groups), its = mats.map(m => ({ m: m, P: progOf(m) })).filter(x => x.P.p !== null);
   const done = its.filter(x => x.P.p >= 100).length, run0 = its.filter(x => x.P.p > 0 && x.P.p < 100).length, idle = its.filter(x => x.P.p === 0).length, over = its.filter(x => x.P.p > 100.05).length;
-  const lag = its.filter(x => x.P.p < 100).sort((a, b) => a.P.p - b.P.p).slice(0, 5);
   return '<div class="ringw" style="margin-top:12px">' + ring(overall, 132) + '<div class="kpis" style="flex:1;margin:0">' +
     '<div class="kpi pri"><span>已設合約數量</span><b>' + its.length + '</b><small>項主材</small></div>' +
     '<div class="kpi ok"><span>已完成（≥100%）</span><b>' + done + '</b><small>項</small></div>' +
     '<div class="kpi pri"><span>施工中</span><b>' + run0 + '</b><small>項</small></div>' +
     '<div class="kpi"><span>尚未開始（0%）</span><b>' + idle + '</b><small>項</small></div>' +
     (over ? '<div class="kpi bad"><span>超出合約數量</span><b>' + over + '</b><small>項，請確認</small></div>' : '') + '</div></div>' +
-    (lag.length ? '<div style="margin-top:10px"><div class="small muted" style="margin-bottom:4px">進度最落後的項目</div>' + lag.map(x => '<div class="hb" style="grid-template-columns:minmax(120px,260px) 1fr 52px"><span class="small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(contractOf(x.m) || label(x.m)) + '">' + esc(contractOf(x.m) || x.m.名稱) + '</span><div class="t"><i style="width:' + Math.max(1, x.P.p) + '%"></i></div><b>' + pctTxt(x.P.p) + '</b></div>').join('') + '</div>' : '');
+    '';   // 「進度最落後的項目」先不呈現
 }
 PAGES.progress = function () {
   const cats = catsOrdered().filter(c => c !== SHARED);
