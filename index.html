@@ -460,12 +460,12 @@ function buildDocList(flow, m) {
     if (nx === '工地') { if (i > 0) extra.push([cur + '出給工地的銷售證明', cur]); }
     else extra.push([cur + '的出貨證明', cur]);
   }
-  const off = m ? list(m.停收文件) : [], add = m ? (pj(m.加收文件) || []) : [];
-  const all = (D.baseDocs || []).concat(extra).filter(d => off.indexOf(d[0]) < 0);
+  const off = m ? list(m.停收文件) : [], add = m ? (pj(m.加收文件) || []) : [], ren = m ? (pj(m.文件改名) || {}) : {};
+  const all = (D.baseDocs || []).concat(extra).filter(d => off.indexOf(d[0]) < 0).map(d => [ren[d[0]] || d[0], d[1]]);
   add.forEach(a => { if (a && a[0] && !all.some(d => d[0] === a[0])) all.push([a[0], a[1] || '']); });
   return all;
 }
-const docListRaw = flow => buildDocList(flow, null);
+const docListRaw = flow => buildDocList(flow, null);   // 原始名稱（不套用改名）
 const can = pid => { const p = (D.pages || []).find(x => x.id === pid); return !!(p && p.allowed); };
 const isAdmin = () => !!(D.me && D.me.角色 === '管理員');
 
@@ -508,6 +508,7 @@ async function doLogin() {
     const r = await call('login', { 帳號: $('#lgA').value, 密碼: $('#lgP').value });
     TOKEN = r.token; store.set('wm_token', TOKEN); closeModal(); toast('歡迎，' + r.me.顯示名稱);
     setData(await call('init'));
+    go('progress');   // 登入後先看施工進度
   } catch (e) { toast(e.message, 'err'); }
 }
 async function logout() {
@@ -753,9 +754,11 @@ PAGES.purchase = function () {
       '<button class="btn sm" onclick="poMenu(\'' + p.請購ID + '\')">⋯</button></td></tr>';
   };
   const cards = keys.map(k => {
-    const ls = G[k], h = ls[0], no = h.請購單號;
-    return '<div class="card" style="margin:10px 0 0;box-shadow:none;border:1px solid var(--line)"><div class="row" style="align-items:center">' +
-      '<div><b style="font-size:16px">' + (no ? esc(no) : '（舊單，無單號）') + '</b><div class="small muted">請購日期 ' + esc(h.請購日期) + (h.預計到貨日 ? '　需求日期 ' + esc(h.預計到貨日) + (late(h) ? ' <span class="chip bad">已逾期</span>' : '') : '') + '　' + esc(h.請購人 || '') + '　共 ' + ls.length + ' 項</div></div><span class="sp"></span>' +
+    const ls = G[k], h = ls[0], no = h.請購單號, open = (UI.poOpen || (UI.poOpen = new Set())).has(k);
+    const head = '<div class="row" style="align-items:center;cursor:pointer" onclick="toggleSet(UI.poOpen,this.dataset.k)" data-k="' + esc(k) + '"><span class="caret" style="display:inline-block;transition:transform .15s;' + (open ? 'transform:rotate(90deg)' : '') + '">▶</span><b style="font-size:16px">' + (no ? esc(no) : '（舊單，無單號）') + '</b></div>';
+    if (!open) return '<div class="card" style="margin:10px 0 0;box-shadow:none;border:1px solid var(--line);padding:12px 16px">' + head + '</div>';
+    return '<div class="card" style="margin:10px 0 0;box-shadow:none;border:1px solid var(--line)">' + head + '<div class="row" style="align-items:center;margin-top:6px">' +
+      '<div><div class="small muted">請購日期 ' + esc(h.請購日期) + (h.預計到貨日 ? '　需求日期 ' + esc(h.預計到貨日) + (late(h) ? ' <span class="chip bad">已逾期</span>' : '') : '') + '　' + esc(h.請購人 || '') + '　共 ' + ls.length + ' 項</div></div><span class="sp"></span>' +
       (no ? (h.送簽日期 ? '<span class="chip ok" title="' + esc(h.送簽人 || '') + '">✍ 已送簽 ' + esc(h.送簽日期) + '</span>' + (D.me && D.me.角色 === '管理員' ? '<button class="btn sm" onclick="poUnsign(\'' + esc(no) + '\')">取消送簽</button>' : '')
           : '<button class="btn sm" onclick="poSign(\'' + esc(no) + '\')">✍ 標記已送簽</button>' + (ls.some(p => num(p.已到貨數量) > 0) ? '' : '<button class="btn sm bad" onclick="poDeleteOrder(\'' + esc(no) + '\')">🗑 刪除整張</button>')) +
         '<button class="btn sm" onclick="poOrderForm(\'' + esc(no) + '\')">修改</button><button class="btn sm" onclick="poPreviewOrder(\'' + esc(no) + '\')">👁 預覽</button><button class="btn sm pri" onclick="poExport(\'' + esc(no) + '\')">⬇ 匯出 Excel</button>' : '') + '</div>' +
@@ -1303,6 +1306,8 @@ async function unBill(id) {
 
 /* ---------- 施工進度：已施工量 ÷ 合約數量 ---------- */
 /** 已施工量（以換算單位計）：領出的實際使用量＋期初區域用量補登 */
+/** 已進場總數量（入庫＋期初，換成施工單位） */
+function arrivedOf(m) { return stockOf(m.物料ID).inQ * useFactor(m); }
 function builtOf(mid) {
   const m = IX.mat[mid];
   return (IX.tBy[mid] || []).filter(t => t.類型 === '領出' || t.類型 === '區域分配').reduce((a, t) => a + usedOf(t, m), 0);
@@ -1363,7 +1368,7 @@ PAGES.progress = function () {
     return '<tr><td>' + (cn ? '<b>' + esc(cn) + '</b><br><span class="muted small">物料：' + esc(label(m)) + '</span>'
         : '<b>' + esc(m.名稱) + '</b>' + (m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') + '<br><span class="chip">' + (String(m.合約項目 || '').trim() === PENDING_CONTRACT ? PENDING_CONTRACT : '未填合約名稱') + '</span>') + (woChip(m) ? '<br>' + woChip(m) : '') +
       (q && isW(m) ? '<br><span class="chip pri">吊管支架依總重計算</span>' : '') + (q ? '<br><span class="small muted">' + esc(catLabel(grp(m))) + '</span>' : '') + '</td>' +
-      '<td class="num">' + (P.c ? fmtN(P.c) + ' ' + u : '<span class="muted">未設定</span>') + '</td><td class="num">' + fmtN(P.b) + ' ' + u + '</td>' +
+      '<td class="num">' + (P.c ? fmtN(P.c) + ' ' + u : '<span class="muted">未設定</span>') + '</td><td class="num">' + fmtN(arrivedOf(m)) + ' ' + u + '</td><td class="num">' + fmtN(P.b) + ' ' + u + '</td>' +
       '<td class="num">' + (P.c ? (P.c - P.b >= 0 ? fmtN(P.c - P.b) + ' ' + u : '<span style="color:var(--bad)">超出 ' + fmtN(P.b - P.c) + ' ' + u + '</span>') : '—') + '</td>' +
       '<td style="min-width:220px"><div class="row" style="flex-wrap:nowrap;gap:8px"><div style="flex:1">' + progBar(P.p) + '</div><b style="width:56px;text-align:right' + (P.p > 100 ? ';color:var(--bad)' : '') + '">' + pctTxt(P.p) + '</b></div></td>' +
       (canSet ? '<td><button class="btn sm" onclick="setCq(\'' + m.物料ID + '\')">' + (P.c ? '修改' : '設定') + '</button></td>' : '') + '</tr>'; };
@@ -1371,13 +1376,13 @@ PAGES.progress = function () {
   const tw = W ? W.cw : 0, kg = x => fmtN(x) + ' kg';
   const rowW = m => { const u = esc(useUnit(m)), w = num(m.單位重量), cq = num(m.合約數量), b = builtOf(m.物料ID);
     return row(m).replace(/<td class="num">[\s\S]*$/, '') +
-      '<td class="num">' + (cq ? fmtN(cq) + ' ' + u : '<span class="muted">未設定</span>') + '</td><td class="num">' + fmtN(b) + ' ' + u + '</td>' +
+      '<td class="num">' + (cq ? fmtN(cq) + ' ' + u : '<span class="muted">未設定</span>') + '</td><td class="num">' + fmtN(arrivedOf(m)) + ' ' + u + '</td><td class="num">' + fmtN(b) + ' ' + u + '</td>' +
       '<td class="num">' + (w ? fmtN(w) + ' kg/' + u : '<span style="color:var(--bad)">缺單位重量</span>') + '</td>' +
       '<td class="num">' + (cq && w ? kg(cq * w) : '—') + '</td><td class="num">' + (w ? kg(b * w) : '—') + '</td>' +
       '<td class="num">' + (cq && w && tw ? (cq * w / tw * 100).toFixed(1) + '%' : '—') + '</td>' +
       (canSet ? '<td><button class="btn sm" onclick="setCq(\'' + m.物料ID + '\')">' + (cq ? '修改' : '設定') + '</button></td>' : '') + '</tr>'; };
-  const headW = '<thead><tr><th>合約項目</th><th class="num">合約數量</th><th class="num">已施工</th><th class="num">單位重量</th><th class="num">合約重量</th><th class="num">已施工重量</th><th class="num">佔合約總重</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
-  const head = '<thead><tr><th>合約項目</th><th class="num">合約數量</th><th class="num">已施工</th><th class="num">剩餘</th><th>進度</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
+  const headW = '<thead><tr><th>合約項目</th><th class="num">合約數量</th><th class="num">已進場</th><th class="num">已施工</th><th class="num">單位重量</th><th class="num">合約重量</th><th class="num">已施工重量</th><th class="num">佔合約總重</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
+  const head = '<thead><tr><th>合約項目</th><th class="num">合約數量</th><th class="num">已進場</th><th class="num">已施工</th><th class="num">剩餘</th><th>進度</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
   h += '<div class="card"><h2 style="margin-top:0">' + (q ? '搜尋結果' : esc(catLabel(c))) + '</h2>' +
     (W ? '<div class="pg-all" style="margin:10px 0"><div><div class="small muted">吊管支架總重進度（所有料件換算後加總）</div><div class="pg-big">' + pctTxt(W.p) + '</div>' +
       '<div class="small">已施工 <b>' + kg(W.bw) + '</b> ／ 合約 <b>' + kg(W.cw) + '</b>　' + (W.cw - W.bw >= 0 ? '剩餘 ' + kg(W.cw - W.bw) : '<span style="color:var(--bad)">超出 ' + kg(W.bw - W.cw) + '</span>') + '</div>' +
@@ -2290,30 +2295,45 @@ function openDocSetup(mid) {
 }
 function dsChange() {
   const m = IX.mat[$('#dsMat').value], box = $('#dsBody'); if (!m) { box.innerHTML = ''; return; }
-  const off = list(m.停收文件), extra = pj(m.加收文件) || [];
+  const off = list(m.停收文件), extra = pj(m.加收文件) || [], ren = pj(m.文件改名) || {};
   DS.mid = m.物料ID;
-  DS.rows = docListRaw(m.購買流程).map(d => ({ n: d[0], p: d[1], on: off.indexOf(d[0]) < 0, custom: false }))
-    .concat(extra.filter(a => a && a[0]).map(a => ({ n: a[0], p: a[1] || '', on: true, custom: true })));
+  DS.rows = docListRaw(m.購買流程).map(d => ({ o: d[0], n: ren[d[0]] || d[0], n0: ren[d[0]] || d[0], p: d[1], on: off.indexOf(d[0]) < 0, custom: false, del: false }))
+    .concat(extra.filter(a => a && a[0]).map(a => ({ o: a[0], n: a[0], n0: a[0], p: a[1] || '', on: true, custom: true, del: false })));
   dsDraw();
 }
 function dsDraw() {
   const m = IX.mat[DS.mid], bs = batchesTracked(DS.mid).length;
-  $('#dsBody').innerHTML = '<div class="small muted" style="margin:8px 0">' + esc(label(m)) + '　購買流程：' + esc(m.購買流程 || '（未設定）') + '</div>' +
-    DS.rows.map((r, i) => '<label class="chk" style="margin:4px 0"><input type="checkbox"' + (r.on ? ' checked' : '') + ' onchange="DS.rows[' + i + '].on=this.checked"> ' + esc(r.n) +
-      ' <span class="muted small">— ' + esc(r.p || '未指定') + (r.custom ? '（另加）' : '') + '</span></label>' + (r.custom ? '<a href="#" class="small" style="margin-left:26px;color:var(--bad)" onclick="DS.rows.splice(' + i + ',1);dsDraw();return false">移除這項</a>' : '')).join('') +
+  const cnt = n => batchesTracked(DS.mid).filter(b => (IX.dBy[b.批次ID] || []).some(d => d.文件項目 === n)).length;
+  $('#dsBody').innerHTML = '<div class="small muted" style="margin:8px 0">' + esc(label(m)) + '　購買流程：' + esc(m.購買流程 || '（未設定）') + '　<span class="muted">名稱可直接修改；🗑 刪除會一併移除已建立批次裡的這份文件</span></div>' +
+    DS.rows.map((r, i) => r.del
+      ? '<div class="row" style="margin:4px 0;opacity:.7"><s>' + esc(r.n0) + '</s><span class="small" style="color:var(--bad)">儲存後刪除' + (cnt(r.n0) ? '（' + cnt(r.n0) + ' 個批次的這份文件也會移除）' : '') + '</span><a href="#" class="small" onclick="DS.rows[' + i + '].del=false;dsDraw();return false">復原</a></div>'
+      : '<div class="row" style="margin:4px 0;gap:6px"><input type="checkbox" style="width:18px;height:18px"' + (r.on ? ' checked' : '') + ' title="取消勾選＝不收這項（不刪除）" onchange="DS.rows[' + i + '].on=this.checked">' +
+        '<input class="inp" style="flex:1;padding:5px 8px" value="' + esc(r.n) + '" onchange="dsRename(' + i + ',this)">' +
+        '<span class="muted small" style="width:110px">' + esc(r.p || '未指定') + (r.custom ? '（另加）' : '') + '</span>' +
+        '<button class="btn sm bad" type="button" title="刪除這項文件" onclick="DS.rows[' + i + '].del=true;dsDraw()">🗑</button></div>').join('') +
     '<div class="row" style="margin-top:10px"><input class="inp" id="dsNew" style="flex:1" placeholder="另外加收的文件名稱"><input class="inp" id="dsNewP" style="width:150px" placeholder="提供者（選填）">' +
     '<button class="btn" type="button" onclick="dsAdd()">加入</button></div>' +
-    (bs ? '<label class="chk" style="margin-top:10px"><input type="checkbox" id="dsSync" checked> 同步到已追蹤的 ' + bs + ' 個進場批次（只補上新增的文件，不會刪除已有的）</label>' : '') +
+    (bs ? '<label class="chk" style="margin-top:10px"><input type="checkbox" id="dsSync" checked> 同步到已追蹤的 ' + bs + ' 個進場批次（補上新增的文件；改名與刪除一律套用到已建立的批次）</label>' : '') +
     '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" onclick="dsSave()">儲存</button></div>';
+}
+function dsRename(i, el) {
+  const v = el.value.trim();
+  if (!v) { el.value = DS.rows[i].n; return toast('名稱不能空白', 'err'); }
+  if (DS.rows.some((r, k) => k !== i && !r.del && r.n === v)) { el.value = DS.rows[i].n; return toast('已有同名文件', 'err'); }
+  DS.rows[i].n = v;
 }
 function dsAdd() {
   const n = $('#dsNew').value.trim(); if (!n) return;
-  if (DS.rows.some(r => r.n === n)) return toast('已有同名文件', 'err');
-  DS.rows.push({ n: n, p: $('#dsNewP').value.trim(), on: true, custom: true }); dsDraw();
+  if (DS.rows.some(r => !r.del && r.n === n)) return toast('已有同名文件', 'err');
+  DS.rows.push({ o: n, n0: '', n: n, p: $('#dsNewP').value.trim(), on: true, custom: true }); dsDraw();
 }
 async function dsSave() {
   if ($('#dsNew') && $('#dsNew').value.trim()) dsAdd();
-  try { await run('saveDocSetup', { id: DS.mid, off: DS.rows.filter(r => !r.custom && !r.on).map(r => r.n), extra: DS.rows.filter(r => r.custom && r.on).map(r => [r.n, r.p]), sync: !!($('#dsSync') && $('#dsSync').checked) });
+  const live = DS.rows.filter(r => !r.del), ren = {};
+  live.filter(r => !r.custom && r.n !== r.o).forEach(r => { ren[r.o] = r.n; });
+  try { await run('saveDocSetup', { id: DS.mid, off: DS.rows.filter(r => !r.custom && (!r.on || r.del)).map(r => r.o), ren: ren,
+      extra: live.filter(r => r.custom && r.on).map(r => [r.n, r.p]),
+      renames: live.filter(r => r.n0 && r.n !== r.n0).map(r => [r.n0, r.n]), drop: DS.rows.filter(r => r.del && r.n0).map(r => r.n0), sync: !!($('#dsSync') && $('#dsSync').checked) });
     closeModal(); toast('已儲存收集文件設定'); render(); } catch (e) { }
 }
 /* ---------- 匯出缺件清單（Excel） ---------- */
@@ -2552,7 +2572,7 @@ window.addEventListener('hashchange', () => {
   const p = location.hash.slice(1);
   if (p && p !== PAGE && D) { PAGE = p; render(); window.scrollTo(0, 0); }
 });
-PAGE = location.hash.slice(1) || 'stock';
+PAGE = location.hash.slice(1) || 'progress';   // 預設先看施工進度
 if (!window.__LOCAL_API && /請貼上部署網址/.test(API_URL)) {
   $('#app').innerHTML = '<div class="card"><h2>尚未設定 API 網址</h2><p>請用文字編輯器打開 index.html，把最上方 <code>API_URL</code> 換成 Apps Script 部署後的網址，再重新上傳。</p></div>';
 } else boot();
