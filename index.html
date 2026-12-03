@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-02.9';   // 前端版本
+const APP_VER = '2026-12-03.2';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部' };
 
@@ -985,6 +985,9 @@ function impNewOf(name, unit) {
   return { 名稱: (i > 0 ? t.slice(0, i) : t).trim(), 規格: (i > 0 ? t.slice(i).replace(/^[，,]/, '').replace(/^[（(]|[）)]$/g, '').trim() : ''), 單位: unit || '', 包裝單位: '', 包裝數量: '' };
 }
 const IMP = { rows: [], need: '', L: [] };
+/** 匯入時同名的新料件只建一次：以檔案中的品名（去空白、括號）為準，第一筆為主，其餘沿用 */
+const impKey = r => String(r.name || '').replace(/[\s，,（）()]/g, '').toLowerCase();
+function impLead(i) { const R = IMP.rows, k = impKey(R[i]); for (let j = 0; j < i; j++) if (R[j].sel === -2 && impKey(R[j]) === k) return j; return i; }
 function poImportOpen() {
   openModal('<h2>匯入 Excel 開立請購單</h2><p class="muted small">請用「匯出 Excel」產生的請購單格式（單號、需求日期在表頭，品名規格／單位／數量／備註在表格內；多頁會一起讀取）。讀進來後會先確認材料對應，再帶入新請購單，可再修改、預覽、儲存。</p>' +
     '<input type="file" id="impF" accept=".xlsx" class="inp"><div id="impBody"></div>' +
@@ -1002,7 +1005,7 @@ function poImportOpen() {
   };
 }
 function impDraw() {
-  const R = IMP.rows, n1 = R.filter(r => r.sel >= 0 && r.tier === 'close').length, n2 = R.filter(r => r.sel === -1).length, n3 = R.filter(r => r.sel === -2).length;
+  const R = IMP.rows, n1 = R.filter(r => r.sel >= 0 && r.tier === 'close').length, n2 = R.filter(r => r.sel === -1).length, n3 = R.filter((r, i) => r.sel === -2 && impLead(i) === i).length;
   const nwIn = (i, k, ph, w) => '<input class="inp" style="padding:4px 6px;' + (w ? 'width:' + w + 'px' : '') + '" placeholder="' + ph + '" value="' + esc(R[i].nw[k]) + '" oninput="IMP.rows[' + i + '].nw[\'' + k + '\']=this.value">';
   $('#impBody').innerHTML = '<div class="small" style="margin:10px 0">共讀到 ' + R.length + ' 項' + (IMP.fileNo ? '（原單號 ' + esc(IMP.fileNo) + '，匯入後依新的請購日期自動編新單號）' : '') + (IMP.need ? '，需求日期 ' + esc(IMP.need) : '') + '</div>' +
     '<div class="row small" style="gap:6px;margin-bottom:8px"><span class="chip ok">✓ 與系統相同</span><span class="chip warn">⚠ 名稱與系統不同（' + n1 + '）請確認是否為此料件</span><span class="chip bad">✖ 待確認（' + n2 + '）</span><span class="chip pri">＋ 新增料件（' + n3 + '）</span></div>' +
@@ -1015,7 +1018,8 @@ function impDraw() {
         '<option value="-1"' + (r.sel === -1 ? ' selected' : '') + '>— 請選擇 —</option><option value="-2"' + (r.sel === -2 ? ' selected' : '') + '>＋ 新增料件（系統沒有）</option><option value="-3"' + (r.sel === -3 ? ' selected' : '') + '>（略過這項）</option>' +
         IMP.L.map((x, k) => '<option value="' + k + '"' + (k === r.sel ? ' selected' : '') + '>' + esc(poName(x.m, x.v)) + '</option>').join('') + '</select>' + sug + '</td>' +
         '<td class="num"><input class="inp" type="number" step="any" style="width:80px;padding:4px" value="' + esc(r.qty) + '" onchange="IMP.rows[' + i + '].qty=num(this.value)"></td><td>' + esc(r.unit) + (r.fileUnit && r.fileUnit !== r.unit ? ' <span class="muted">（檔案：' + esc(r.fileUnit) + '）</span>' : '') + '</td><td>' + esc(r.note) + '</td></tr>' +
-        (r.sel === -2 ? '<tr style="background:#eaf1ff"><td colspan="5"><b class="small">新料件基本資料</b>（會建立到「材料管理」的共用配料）<div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">' +
+        (r.sel === -2 && impLead(i) !== i ? '<tr style="background:#eaf1ff"><td colspan="5" class="small">↑ 與第 ' + (impLead(i) + 1) + ' 項是同一個新料件，<b>不會重複新增</b>，直接沿用（這筆的數量、備註各自保留）</td></tr>' : '') +
+        (r.sel === -2 && impLead(i) === i ? '<tr style="background:#eaf1ff"><td colspan="5"><b class="small">新料件基本資料</b>（會建立到「材料管理」的共用配料）<div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">' +
           nwIn(i, '名稱', '品名（必填）', 150) + nwIn(i, '規格', '規格', 170) + nwIn(i, '單位', '單位（必填）', 70) + '<span class="small muted">最小包裝</span>' + nwIn(i, '包裝單位', '包裝單位 例：包', 90) + nwIn(i, '包裝數量', '每包數量', 80) + '</div></td></tr>' : '');
     }).join('') + '</tbody></table></div>' +
     '<div class="row end" style="margin-top:12px"><button class="btn pri" id="impGo" onclick="poImportGo()">帶入新請購單</button></div>';
@@ -1027,19 +1031,21 @@ async function poImportGo() {
   const use = R.filter(r => r.sel !== -3 && num(r.qty) > 0);
   if (!use.length) return toast('沒有可匯入的品項', 'err');
   if (use.length > PO_LINES_MAX) return toast('一張請購單最多 ' + PO_LINES_MAX + ' 項', 'err');
-  for (const r of use.filter(r => r.sel === -2)) {
+  const leaders = R.filter((r, i) => r.sel === -2 && impLead(i) === i && use.some(x => x.sel === -2 && impKey(x) === impKey(r)));   // 同名新料件只建一次
+  for (const r of leaders) {
     if (!String(r.nw.名稱 || '').trim()) return toast('新料件請填品名：' + (r.name || ''), 'err');
     if (!String(r.nw.單位 || '').trim()) return toast('新料件請填單位：' + (r.nw.名稱 || r.name), 'err');
     if (String(r.nw.包裝單位 || '').trim() && !(num(r.nw.包裝數量) > 0)) return toast('最小包裝請填數量（例：1 包 = 50）：' + r.nw.名稱, 'err');
   }
   const btn = $('#impGo'); if (btn) { btn.disabled = true; btn.textContent = '處理中…'; }
   try {
-    for (const r of use.filter(r => r.sel === -2)) {   // 先建立系統沒有的新料件
+    for (const r of leaders.filter(x => !x.mid)) {   // 先建立系統沒有的新料件（同名只建一次）
       const w = r.nw, res = await call('poNewMaterial', { 名稱: String(w.名稱).trim(), 規格: String(w.規格 || '').trim(), 單位: String(w.單位).trim(), 包裝單位: String(w.包裝單位 || '').trim(), 包裝數量: w.包裝數量, 照片: [] });
       if (res && res.__boot) setData(res.__boot);
       r.mid = res && res.result && res.result.materialId; if (!r.mid) throw new Error('建立新料件失敗：' + w.名稱);
       r.unit = String(w.單位).trim();
     }
+    use.filter(r => r.sel === -2 && !r.mid).forEach(r => { const L = R[impLead(R.indexOf(r))]; r.mid = L.mid; r.unit = L.unit; });   // 同名的沿用已建立的料件
     const lines = use.map(r => { const m = r.sel === -2 ? IX.mat[r.mid] : IMP.L[r.sel].m, v = r.sel === -2 ? '' : IMP.L[r.sel].v;
       return { mid: m.物料ID, v: v, name: poName(m, v), qty: r.qty, unit: r.unit, note: r.note }; });   // 名稱一律用系統上的
     const need = IMP.need; poOrderForm();
@@ -1088,7 +1094,7 @@ function comboOpen(i, onFocus) {
   const q = onFocus && m && inp.value === label(m) ? '' : inp.value;     // 已選材料時點進來：先列出全部
   if (onFocus) inp.select();
   const ms = matsSorted(x => matches(x, q));          // 全部列出（含各大類配料、共用配料），依大類→主材→配料分組
-  COMBO.i = i; COMBO.hi = 0; COMBO.ids = ms.map(x => x.物料ID);
+  COMBO.i = i; COMBO.hi = 0; COMBO.moved = false; COMBO.ids = ms.map(x => x.物料ID);
   let cur = null, html = '';
   ms.forEach((x, k) => {
     const g = grp(x), key = g + '|' + typeOf(x);
@@ -1102,12 +1108,14 @@ function comboOpen(i, onFocus) {
   box.classList.remove('hide');
 }
 function comboKey(e, i) {
+  if (e.isComposing || e.keyCode === 229) return;   // 中文輸入法選字中按 Enter：只是確認文字，不當作選料
   const box = $('#pl_l_' + i); if (!box || box.classList.contains('hide')) { if (e.key === 'ArrowDown') comboOpen(i); return; }
   const its = box.querySelectorAll('.it[onmousedown]');
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    e.preventDefault(); COMBO.hi = Math.max(0, Math.min(its.length - 1, COMBO.hi + (e.key === 'ArrowDown' ? 1 : -1)));
+    e.preventDefault(); COMBO.moved = true; COMBO.hi = Math.max(0, Math.min(its.length - 1, COMBO.hi + (e.key === 'ArrowDown' ? 1 : -1)));
     its.forEach((x, k) => x.classList.toggle('on', k === COMBO.hi)); its[COMBO.hi].scrollIntoView({ block: 'nearest' });
-  } else if (e.key === 'Enter') { e.preventDefault(); const t = its[COMBO.hi]; if (t) t.dispatchEvent(new MouseEvent('mousedown')); }
+  } else if (e.key === 'Enter') { e.preventDefault(); const t = COMBO.moved ? its[COMBO.hi] : null; if (t)   // 沒用方向鍵選過就不自動選料，請自行點選或用方向鍵選
+     t.dispatchEvent(new MouseEvent('mousedown')); }
   else if (e.key === 'Escape') { box.classList.add('hide'); }
 }
 function comboBlur(i) {
