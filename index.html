@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-03.2';   // 前端版本
+const APP_VER = '2026-12-03.3';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部' };
 
@@ -820,7 +820,7 @@ PAGES.purchase = function () {
   };
   const cards = keys.map(k => {
     const ls = G[k], h = ls[0], no = h.請購單號, open = (UI.poOpen || (UI.poOpen = new Set())).has(k);
-    const head = '<div class="row" style="align-items:center;cursor:pointer" onclick="toggleSet(UI.poOpen,this.dataset.k)" data-k="' + esc(k) + '"><span class="caret" style="display:inline-block;transition:transform .15s;' + (open ? 'transform:rotate(90deg)' : '') + '">▶</span><b style="font-size:16px">' + (no ? esc(no) : '（舊單，無單號）') + '</b></div>';
+    const head = '<div class="row" style="align-items:center;cursor:pointer" onclick="toggleSet(UI.poOpen,this.dataset.k)" data-k="' + esc(k) + '"><span class="caret" style="display:inline-block;transition:transform .15s;' + (open ? 'transform:rotate(90deg)' : '') + '">▶</span><b style="font-size:16px">' + (no ? esc(no) : '（舊單，無單號）') + '</b>' + (arr => '<span class="chip ' + (arr === ls.length ? 'ok' : arr ? 'warn' : '') + '" style="margin-left:8px" title="已到貨筆數／總筆數">' + arr + '/' + ls.length + '</span>')(ls.filter(p => p.狀態 === '已到貨').length) + '</div>';
     if (!open) return '<div class="card" style="margin:10px 0 0;box-shadow:none;border:1px solid var(--line);padding:12px 16px">' + head + '</div>';
     return '<div class="card" style="margin:10px 0 0;box-shadow:none;border:1px solid var(--line)">' + head + '<div class="row" style="align-items:center;margin-top:6px">' +
       '<div><div class="small muted">請購日期 ' + esc(h.請購日期) + (h.預計到貨日 ? '　需求日期 ' + esc(h.預計到貨日) + (late(h) ? ' <span class="chip bad">已逾期</span>' : '') : '') + '　' + esc(h.請購人 || '') + '　共 ' + ls.length + ' 項</div></div><span class="sp"></span>' +
