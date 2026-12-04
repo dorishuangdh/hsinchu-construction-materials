@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-03.3';   // 前端版本
+const APP_VER = '2026-12-03.11';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部' };
 
@@ -783,6 +783,120 @@ async function stkApply() {
     if (r && r.__boot) setData(r.__boot);
     UI.stk = null; toast('已套用盤差：盤盈 ' + up + ' 項、盤虧 ' + dn + ' 項'); render();
   } catch (e) { toast(e.message, 'err'); }
+}
+/* ---------- 施工地點登記：領料單領出的料件，登記用在哪個施工地點（可分多處），追蹤主材施工用量 ---------- */
+const slipTxns = () => (D.txns || []).filter(t => t.領料單號 && t.類型 === '領出');
+function useRegOf(txnId) { return (D.usages || []).filter(u => u.異動ID === txnId); }
+function useLeft(t) { return Math.round((num(t.數量) - useRegOf(t.異動ID).reduce((a, u) => a + num(u.數量), 0)) * 10000) / 10000; }
+/** 紀錄表用：領料單的領出若沒填施工地點，依「施工地點登記」拆成各地點的用量，剩下的仍算未記施工地點 */
+function expandSlipTxns(ts) {
+  if (!(D.usages || []).length) return ts;
+  const out = [];
+  ts.forEach(t => {
+    if (!t.領料單號 || String(t.施工地點 || '').trim() || t.類型 !== '領出') return out.push(t);
+    const us = useRegOf(t.異動ID); if (!us.length) return out.push(t);
+    us.forEach(u => out.push(Object.assign({}, t, { 施工地點: u.施工地點, 數量: u.數量, 實際用量: '', 實際用量明細: '', 分項明細: '' })));
+    const left = useLeft(t); if (left > 1e-9) out.push(Object.assign({}, t, { 數量: left, 實際用量: '', 實際用量明細: '', 分項明細: '' }));
+  });
+  return out;
+}
+function usageView() {
+  const tab = UI.useTab === 'place' ? 'place' : 'todo', mainOnly = UI.useMain !== false, q = (UI.useQ || '').trim();
+  const okM = m => !mainOnly || (m && typeOf(m) !== '配料');
+  const places = usePlaces();
+  const tabs = '<div class="tabs" style="margin-bottom:10px"><button class="' + (tab === 'todo' ? 'on' : '') + '" onclick="UI.useTab=\'todo\';render()">待登記</button><button class="' + (tab === 'place' ? 'on' : '') + '" onclick="UI.useTab=\'place\';render()">依施工地點</button></div>';
+  const filt = '<div class="row" style="gap:10px;margin-bottom:8px"><input class="inp" style="flex:1;min-width:150px" placeholder="🔍 材料、領料單號、施工地點" value="' + esc(UI.useQ || '') + '" id="q_useQ" oninput="UI.useQ=this.value;rerenderKeep(this)">' +
+    '<label class="small" style="white-space:nowrap"><input type="checkbox" ' + (mainOnly ? 'checked' : '') + ' onchange="UI.useMain=this.checked;render()"> 只看主材（不含配料）</label></div>';
+  if (tab === 'place') {
+    const G = {};
+    (D.usages || []).forEach(u => { const m = IX.mat[u.物料ID]; if (!okM(m)) return; if (q && !hit(u.施工地點 + ' ' + u.物料名稱 + ' ' + u.領料單號, q)) return;
+      const g = G[u.施工地點] || (G[u.施工地點] = { mats: {}, list: [] }); const r = g.mats[u.物料ID] || (g.mats[u.物料ID] = { m: m, name: u.物料名稱, qty: 0 }); r.qty += num(u.數量); g.list.push(u); });
+    const keys = Object.keys(G).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+    return '<div class="card"><h2>施工地點登記</h2>' + tabs + filt + (keys.length ? keys.map(k => { const g = G[k], open = (UI.useOpen || (UI.useOpen = new Set())).has(k);
+      return '<div class="card" style="margin:8px 0 0;box-shadow:none;border:1px solid var(--line);padding:12px 16px"><div class="row" style="cursor:pointer;align-items:center" data-k="' + esc(k) + '" onclick="toggleSet(UI.useOpen,this.dataset.k)"><span class="caret" style="display:inline-block;transition:transform .15s;' + (open ? 'transform:rotate(90deg)' : '') + '">▶</span><b style="font-size:16px">📍 ' + esc(k) + '</b><span class="chip">' + Object.keys(g.mats).length + ' 種材料</span></div>' +
+        (open ? '<div class="tbl" style="margin-top:8px"><table><thead><tr><th>材料</th><th class="num">用量合計</th></tr></thead><tbody>' + Object.keys(g.mats).map(id => { const r = g.mats[id]; return '<tr><td><b>' + esc(r.m ? label(r.m) : r.name) + '</b></td><td class="num"><b>' + fmtN(r.qty) + '</b> ' + esc(r.m ? r.m.單位 : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+          '<details style="margin-top:8px"><summary class="small muted" style="cursor:pointer">登記明細（' + g.list.length + ' 筆）</summary><div class="tbl"><table class="small"><thead><tr><th>日期</th><th>領料單</th><th>材料</th><th class="num">數量</th><th>施工單位／人員</th><th>登記人</th><th>備註</th><th></th></tr></thead><tbody>' +
+          g.list.slice().sort((a, b) => String(b.時間).localeCompare(String(a.時間))).map(u => '<tr><td>' + esc(u.日期) + '</td><td>' + esc(u.領料單號) + '</td><td>' + esc(u.物料名稱) + '</td><td class="num">' + fmtN(u.數量) + '</td><td>' + esc(u.施工單位 || '') + (u.施工人員 ? '<br><span class="muted">' + esc(u.施工人員) + '</span>' : '') + '</td><td>' + esc(u.人員) + '</td><td>' + esc(u.備註) + '</td><td><button class="btn sm bad" onclick="delUse(\'' + u.紀錄ID + '\')">刪</button></td></tr>').join('') + '</tbody></table></div></details>' : '') + '</div>'; }).join('')
+      : '<div class="empty">還沒有施工地點登記</div>') + '</div>';
+  }
+  const all = slipTxns().filter(t => okM(IX.mat[t.物料ID]) && (!q || hit(t.領料單號 + ' ' + t.物料名稱, q)));
+  const todo = all.filter(t => useLeft(t) > 1e-9).sort((a, b) => String(b.時間).localeCompare(String(a.時間))), done = all.length - todo.length;
+  const sel = (UI.useSel || (UI.useSel = new Set()));
+  const rows = todo.map(t => { const m = IX.mat[t.物料ID], u = esc(m ? m.單位 : ''), regs = useRegOf(t.異動ID);
+    return '<tr><td><input type="checkbox" ' + (sel.has(t.異動ID) ? 'checked' : '') + ' onchange="useSelTog(\'' + t.異動ID + '\',this.checked)"></td><td class="small">' + esc(t.領料單號) + '<br><span class="muted">' + esc(String(t.時間).slice(0, 10)) + '</span></td>' +
+      '<td><b>' + esc(m ? label(m) : t.物料名稱) + '</b>' + (regs.length ? '<br><span class="small muted">已登記：' + regs.map(r => esc(r.施工地點) + ' ' + fmtN(r.數量)).join('、') + '</span>' : '') + '</td>' +
+      '<td class="num">' + fmtN(t.數量) + ' ' + u + '</td><td class="num"><b style="color:var(--warn)">' + fmtN(useLeft(t)) + '</b> ' + u + '</td><td style="white-space:nowrap"><button class="btn sm pri" style="white-space:nowrap" onclick="openUse(\'' + t.異動ID + '\')">登記</button></td></tr>'; }).join('');
+  return '<div class="card"><h2>施工地點登記</h2><p class="muted small" style="margin-top:-6px">領料單領出的料件，在這裡登記「用在哪個施工地點」（同一項可分多個地點）。登記後會算進「進場與施工紀錄表」各區域的使用量，用來追蹤主材施工用量。</p>' + tabs + filt +
+    '<div class="row" style="margin-bottom:6px"><span class="small muted">尚未登記完 ' + todo.length + ' 項' + (done ? '，已登記完 ' + done + ' 項' : '') + '</span><span class="sp"></span>' +
+    '<button class="btn pri sm" ' + (sel.size ? '' : 'disabled') + ' onclick="openUseBulk()">批次登記到同一地點（' + sel.size + '）</button></div>' +
+    '<div class="tbl"><table><thead><tr><th></th><th>領料單</th><th>材料</th><th class="num">領出</th><th class="num">尚未登記</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="empty">沒有待登記的項目</td></tr>') + '</tbody></table></div></div>';
+}
+function usePlaces() { return uniq((D.usages || []).map(u => u.施工地點).concat((D.txns || []).map(t => t.施工地點)).filter(Boolean)); }
+function useSelTog(id, on) { const s = UI.useSel || (UI.useSel = new Set()); on ? s.add(id) : s.delete(id); render(); }
+const USE = { id: '', rows: [], unit: '', workers: [] };
+/** 施工單位與當天施工人員（勾選）：id 前綴區分單筆／批次 */
+function unitPicker(pre) {
+  const us = D.units || [];
+  if (!us.length) return '<div class="banner info" style="margin:10px 0 0">還沒有設定施工單位。請管理員到「系統設定 → 施工單位」新增單位與施工人員。</div>';
+  const cur = us.find(u => u.單位 === USE.unit), ms = cur ? list(cur.施工人員) : [];
+  return '<label>施工單位 <span class="small muted" style="font-weight:400">（必填）</span></label><select class="inp" id="' + pre + 'Unit" onchange="USE.unit=this.value;USE.workers=[];unitDraw(\'' + pre + '\')"><option value="">— 請選擇 —</option>' + us.map(u => '<option' + (u.單位 === USE.unit ? ' selected' : '') + '>' + esc(u.單位) + '</option>').join('') + '</select>' +
+    '<div id="' + pre + 'Wk" style="margin-top:6px">' + workersHtml(ms) + '</div>';
+}
+function workersHtml(ms) {
+  if (!USE.unit) return '';
+  if (!ms.length) return '<div class="small muted">這個單位還沒有設定施工人員（可略過，或請管理員到系統設定新增）。</div>';
+  return '<div class="small muted">當天施工人員（選填，勾選）</div><div class="row" style="gap:6px 14px;margin-top:4px">' + ms.map(n => '<label class="small" style="white-space:nowrap;font-weight:400"><input type="checkbox" ' + (USE.workers.indexOf(n) >= 0 ? 'checked' : '') + ' onchange="useWk(this.dataset.n,this.checked)" data-n="' + esc(n) + '"> ' + esc(n) + '</label>').join('') + '</div>';
+}
+function unitDraw(pre) { const cur = (D.units || []).find(u => u.單位 === USE.unit), b = $('#' + pre + 'Wk'); if (b) b.innerHTML = workersHtml(cur ? list(cur.施工人員) : []); }
+function useWk(n, on) { const i = USE.workers.indexOf(n); if (on && i < 0) USE.workers.push(n); if (!on && i >= 0) USE.workers.splice(i, 1); }
+function openUse(id) {
+  const t = (D.txns || []).find(x => x.異動ID === id), m = IX.mat[t.物料ID]; USE.id = id; USE.unit = ''; USE.workers = []; USE.rows = [{ place: '', qty: String(useLeft(t)) }];
+  openModal('<h2>登記用在哪：' + esc(label(m)) + '</h2><div class="small muted">領料單 ' + esc(t.領料單號) + '　領出 ' + fmtN(t.數量) + ' ' + esc(m.單位) + '，尚未登記 <b>' + fmtN(useLeft(t)) + '</b> ' + esc(m.單位) + '。同一項分用在多處，可按「＋ 再加一處」。</div>' +
+    '<div id="useRows" style="margin-top:8px"></div><button class="btn sm" onclick="USE.rows.push({place:\'\',qty:\'\'});useDraw()">＋ 再加一處</button>' + unitPicker('use') +
+    '<div class="grid2" style="margin-top:10px"><div><label>日期</label><input type="date" class="inp" id="useDate" value="' + today() + '" max="' + today() + '"></div><div><label>備註（選填）</label><input class="inp" id="useNote"></div></div>' +
+    '<datalist id="usePl">' + usePlaces().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
+    '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="useBtn" onclick="doUse()">儲存登記</button></div>');
+  useDraw();
+}
+function useDraw() {
+  $('#useRows').innerHTML = USE.rows.map((r, i) => '<div class="row" style="gap:6px;flex-wrap:nowrap;margin-bottom:6px"><input class="inp" list="usePl" placeholder="施工地點（例：B1 機房）" style="flex:1" value="' + esc(r.place) + '" oninput="USE.rows[' + i + '].place=this.value">' +
+    '<input class="inp" type="number" step="any" min="0" inputmode="decimal" style="width:90px;text-align:right" placeholder="數量" value="' + esc(r.qty) + '" oninput="USE.rows[' + i + '].qty=this.value">' +
+    (USE.rows.length > 1 ? '<button class="btn sm bad" onclick="USE.rows.splice(' + i + ',1);useDraw()">×</button>' : '') + '</div>').join('');
+}
+async function doUse() {
+  const t = (D.txns || []).find(x => x.異動ID === USE.id), rows = USE.rows.filter(r => r.place.trim() || num(r.qty) > 0);
+  if (!USE.unit) return toast('請選擇施工單位', 'err');
+  if (!rows.length) return toast('請填施工地點與數量', 'err');
+  if (rows.some(r => !r.place.trim() || !(num(r.qty) > 0))) return toast('每一列都要填施工地點和數量', 'err');
+  if (rows.reduce((a, r) => a + num(r.qty), 0) > useLeft(t) + 1e-9) return toast('合計超過尚未登記的數量（' + fmtN(useLeft(t)) + '）', 'err');
+  $('#useBtn').disabled = true;
+  try {
+    let last; for (const r of rows) last = await call('addUsage', { txnId: USE.id, place: r.place.trim(), qty: num(r.qty), date: $('#useDate').value, note: $('#useNote').value, unit: USE.unit, workers: USE.workers });
+    if (last && last.__boot) setData(last.__boot); closeModal(); toast('已登記 ' + rows.length + ' 處'); render();
+  } catch (e) { toast(e.message, 'err'); if ($('#useBtn')) $('#useBtn').disabled = false; }
+}
+function openUseBulk() {
+  USE.unit = ''; USE.workers = [];
+  const sel = [...(UI.useSel || [])].map(id => (D.txns || []).find(x => x.異動ID === id)).filter(t => t && useLeft(t) > 1e-9); if (!sel.length) return;
+  openModal('<h2>批次登記到同一施工地點</h2><div class="small muted">選了 ' + sel.length + ' 項，各項「尚未登記」的全部數量都會登記到這個地點。</div>' +
+    '<div class="small" style="margin:6px 0">' + sel.map(t => esc(t.物料名稱) + ' ' + fmtN(useLeft(t))).join('、') + '</div>' +
+    '<label>施工地點</label><input class="inp" id="ubPl" list="usePl" placeholder="例：B1 機房"><datalist id="usePl">' + usePlaces().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' + unitPicker('ub') +
+    '<div class="grid2"><div><label>日期</label><input type="date" class="inp" id="ubDate" value="' + today() + '" max="' + today() + '"></div><div><label>備註（選填）</label><input class="inp" id="ubNote"></div></div>' +
+    '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="ubBtn" onclick="doUseBulk()">儲存登記</button></div>');
+}
+async function doUseBulk() {
+  const pl = $('#ubPl').value.trim(); if (!pl) return toast('請填施工地點', 'err');
+  if (!USE.unit) return toast('請選擇施工單位', 'err');
+  const sel = [...(UI.useSel || [])].map(id => (D.txns || []).find(x => x.異動ID === id)).filter(t => t && useLeft(t) > 1e-9);
+  $('#ubBtn').disabled = true;
+  try {
+    let last; for (const t of sel) last = await call('addUsage', { txnId: t.異動ID, place: pl, qty: useLeft(t), date: $('#ubDate').value, note: $('#ubNote').value, unit: USE.unit, workers: USE.workers });
+    if (last && last.__boot) setData(last.__boot); UI.useSel = new Set(); closeModal(); toast('已登記 ' + sel.length + ' 項到「' + pl + '」'); render();
+  } catch (e) { toast(e.message, 'err'); if ($('#ubBtn')) $('#ubBtn').disabled = false; }
+}
+async function delUse(id) {
+  if (!(await ask('刪除這筆登記？', { msg: '刪除後，這筆數量會回到「尚未登記」。', danger: true, ok: '刪除' }))) return;
+  try { const r = await call('delUsage', { id: id }); if (r && r.__boot) setData(r.__boot); toast('已刪除'); render(); } catch (e) { toast(e.message, 'err'); }
 }
 /** 搜尋框輸入時重新整理畫面：中文輸入法組字中不更新，停止輸入 0.3 秒後才更新，並把游標放回原位 */
 function rerenderKeep(el) {
@@ -1689,14 +1803,156 @@ function gotoBatch(mid, bid) {
 }
 
 /* ---------- 領出／施工 ---------- */
-PAGES.issue = function () {
+function issueSingle() {
   const L = UI.lastIss;
-  return (L ? '<div class="banner">✅ 已記錄：<b>' + esc(L.name) + '</b> ' + (L.qty > 0 ? '扣料 ' + fmtN(L.qty) + ' ' + esc(L.unit) : '未扣料（使用現場餘料）') +
+  return issCartHtml() + (L ? '<div class="banner">✅ 已記錄：<b>' + esc(L.name) + '</b> ' + (L.qty > 0 ? '扣料 ' + fmtN(L.qty) + ' ' + esc(L.unit) : '未扣料（使用現場餘料）') +
       (L.used > 0 ? '，實際使用 ' + fmtN(L.used) + ' ' + esc(L.uu) : '') + (L.wire ? '，使用後現場餘料：' + esc(L.lefttxt) : (L.left > 1e-9 ? '（現場餘料 ' + fmtN(L.left) + ' ' + esc(L.uu) + '）' : '')) + (L.vtxt ? '<br><span class="small">各色：' + esc(L.vtxt) + '</span>' : '') + (L.site ? '，工地：' + esc(L.site) : '') + (L.place ? '，施工地點：' + esc(L.place) : '') +
       '　<button class="btn sm" onclick="UI.lastIss=null;render()">關閉</button></div>' : '') +
     '<div class="card"><h2>領出／施工紀錄</h2><p class="muted small" style="margin-top:-6px">扣料即扣庫存，並寫入紀錄表的施工紀錄；時間由系統自動記錄。線束類可只用現場餘料、不扣料。</p>' +
     '<label>物料</label>' + matPicker('issMat', 'issChange', m => stockOf(m.物料ID).total > 1e-9 || (isWire(m) && leftoverOf(m.物料ID).total > 1e-9)) + '<div id="issBody"></div></div>';
+}
+PAGES.issue = function () {
+  const t = UI.issTab === 'slip' ? 'slip' : UI.issTab === 'use' ? 'use' : 'one';
+  return '<div class="tabs" style="margin-bottom:10px"><button class="' + (t === 'one' ? 'on' : '') + '" onclick="UI.issTab=\'one\';render()">系統領出</button>' +
+    '<button class="' + (t === 'slip' ? 'on' : '') + '" onclick="UI.issTab=\'slip\';render()">📝 新增領料單（簽名）</button>' +
+    '<button class="' + (t === 'use' ? 'on' : '') + '" onclick="UI.issTab=\'use\';render()">📍 施工地點登記</button></div>' + (t === 'slip' ? slipView() : t === 'use' ? usageView() : issueSingle());
 };
+/* ---------- 領料單：一次領多項料件，最後手寫簽名 ---------- */
+function slipSt() { return UI.slip || (UI.slip = { lines: [], date: '', loc: '', note: '', sig: '', q: '' }); }
+function slipEligible(m) { return !isWire(m) && !list(m.分項).length && stockOf(m.物料ID).total > 1e-9; }
+function slipView() {
+  const S = slipSt(), done = UI.slipDone;
+  const locs = allLocations();
+  const hist = (D.slips || []).slice().sort((a, b) => String(b.時間).localeCompare(String(a.時間))).slice(0, 30);
+  setTimeout(slipPadInit, 0);
+  return (done ? '<div class="banner">✅ 領料單 <b>' + esc(done) + '</b> 已送出並扣料。用在哪個施工地點，請到「施工地點登記」頁登記。　<button class="btn sm" onclick="slipOpen(\'' + esc(done) + '\')">查看</button> <button class="btn sm" onclick="UI.slipDone=null;render()">關閉</button></div>' : '') +
+    '<div class="card"><h2>新增領料單</h2><p class="muted small" style="margin-top:-6px">加入要領的所有料件並填數量，最後手寫簽名送出。送出後每項各扣庫存，並寫入異動紀錄（備註會有領料單號）。有顏色分項或線束類材料請用「系統領出」。</p>' +
+    '<label>加入料件（輸入名稱、別名、規格搜尋，點選加入）</label><input class="inp" id="slipQ" autocomplete="off" placeholder="🔍 搜尋要領的材料…" value="' + esc(S.q) + '" oninput="UI.slip.q=this.value;slipSearch()">' +
+    '<div id="slipRes"></div>' +
+    '<div id="slipLines" style="margin-top:10px"></div>' +
+    '<button class="btn" type="button" style="margin-top:4px;width:100%" onclick="slipFocusSearch()">＋ 再新增一個品項</button>' +
+    '<div class="grid2" style="margin-top:8px"><div><label>領料日期</label><input type="date" class="inp" id="slipDate" value="' + esc(S.date || today()) + '" max="' + today() + '" onchange="UI.slip.date=this.value"></div>' +
+    '<div><label>領料人' + (isAdmin() ? ' <span class="muted small" style="font-weight:400">（管理員可選）</span>' : '') + '</label>' + slipPersonField() + '</div></div>' +
+    '<label>儲位（從哪個儲位取料，選填）</label><input class="inp" list="slipLocs" value="' + esc(S.loc) + '" oninput="UI.slip.loc=this.value" placeholder="選擇或輸入儲位"><datalist id="slipLocs">' + locs.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
+    '<label>備註</label><input class="inp" value="' + esc(S.note) + '" oninput="UI.slip.note=this.value">' +
+    '<label style="margin-top:12px">領料人簽名 <span class="muted small" style="font-weight:400">用手指或滑鼠在框內簽名</span></label>' +
+    '<div style="border:2px dashed var(--line);border-radius:10px;background:#fff;position:relative"><canvas id="slipPad" width="700" height="260" style="width:100%;height:160px;touch-action:none;display:block;border-radius:10px"></canvas>' +
+    '<span id="slipPh" class="muted" style="position:absolute;left:12px;top:10px;pointer-events:none;font-size:13px">✍ 請在此簽名</span></div>' +
+    '<div class="row" style="margin-top:6px;gap:8px"><button class="btn sm" type="button" onclick="slipPadClear()">清除重簽</button><span class="sp"></span><button class="btn sm" id="slipSignBtn" type="button" onclick="slipSignToggle()">✍ 開始簽名（滑過就留字跡）</button></div>' +
+    '<button class="btn pri big" id="slipBtn" style="margin-top:10px" onclick="slipSubmit()">確認領料並送出</button></div>' +
+    '<div class="card"><h2>最近的領料單</h2>' + (hist.length ? '<div class="tbl"><table><thead><tr><th>單號</th><th>日期</th><th>領料人</th><th class="num">品項</th><th>儲位</th><th></th></tr></thead><tbody>' +
+      hist.map(h => { let n = 0; try { n = JSON.parse(h.明細 || '[]').length; } catch (e) {}
+        return '<tr><td><b>' + esc(h.單號) + '</b></td><td class="small">' + esc(h.日期) + '</td><td>' + esc(h.領料人) + '</td><td class="num">' + n + '</td><td class="small">' + esc(h.儲位 || '') + '</td>' +
+          '<td><button class="btn sm" onclick="slipOpen(\'' + esc(h.單號) + '\')">查看</button></td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">還沒有領料單</div>') + '</div>';
+}
+function slipFocusSearch() { const q = $('#slipQ'); if (!q) return; q.scrollIntoView({ block: 'center', behavior: 'smooth' }); q.focus(); }
+function slipPersonField() {
+  if (!isAdmin()) return personField('slipP');
+  const S = slipSt(), names = uniq((D.users || []).filter(u => u.啟用 !== '否').map(u => u.顯示名稱));
+  if (!S.person) S.person = D.me.顯示名稱;
+  return '<select class="inp" onchange="UI.slip.person=this.value">' + names.map(n => '<option' + (n === S.person ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
+}
+function slipSearch() {
+  const S = slipSt(), q = (S.q || '').trim(), box = $('#slipRes'); if (!box) return;
+  if (!q) { box.innerHTML = ''; return; }
+  const ms = matsSorted(m => matches(m, q) && slipEligible(m)).slice(0, 30);
+  box.innerHTML = '<div style="border:1px solid var(--line);border-radius:10px;margin-top:6px;max-height:260px;overflow:auto;background:#fff">' + (ms.length ? ms.map(m =>
+    '<div class="it" style="padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer" onclick="slipAdd(\'' + m.物料ID + '\')"><b>' + esc(m.名稱) + '</b> <span class="muted">' + esc(m.規格 || '') + '</span><span class="muted small" style="float:right">存 ' + fmtN(stockOf(m.物料ID).total) + ' ' + esc(m.單位) + '</span></div>').join('')
+    : '<div class="muted" style="padding:10px 12px">找不到可領的材料（庫存為 0、有顏色分項或線束類不會列出）</div>') + '</div>';
+}
+function slipAdd(mid) {
+  const S = slipSt(); S.lines.push({ mid: mid, qty: '' }); S.q = ''; const q = $('#slipQ'); if (q) q.value = ''; slipSearch(); slipLines();
+  setTimeout(() => { const els = document.querySelectorAll('.slipQty'); if (els.length) els[els.length - 1].focus(); }, 30);
+}
+function slipLines() {
+  const S = slipSt(), box = $('#slipLines'); if (!box) return;
+  const sum = {}; S.lines.forEach(l => sum[l.mid] = (sum[l.mid] || 0) + num(l.qty));
+  box.innerHTML = S.lines.length ? '<div class="small muted" style="margin-bottom:4px">本單共 ' + S.lines.length + ' 項</div>' + S.lines.map((l, i) => { const m = IX.mat[l.mid], have = stockOf(l.mid).total, over = sum[l.mid] > have + 1e-9;
+    return '<div class="card" style="padding:10px;margin:0 0 6px;box-shadow:none;border:1px solid ' + (over ? 'var(--bad)' : 'var(--line)') + '"><div class="row" style="flex-wrap:nowrap;gap:8px;align-items:center">' +
+      '<div style="flex:1;min-width:0"><b>' + esc(m.名稱) + '</b> <span class="muted small">' + esc(m.規格 || '') + '</span><br><span class="small ' + (over ? '' : 'muted') + '" ' + (over ? 'style="color:var(--bad)"' : '') + '>庫存 ' + fmtN(have) + ' ' + esc(m.單位) + (over ? '　⚠ 超過庫存' : '') + '</span></div>' +
+      '<input class="inp slipQty" type="number" step="any" min="0" inputmode="decimal" style="width:90px;text-align:right" placeholder="數量" value="' + esc(l.qty) + '" oninput="UI.slip.lines[' + i + '].qty=this.value;slipLinesHint()" onchange="slipQtyChk(' + i + ')"> <span class="small">' + esc(m.單位) + '</span>' +
+      '<button class="btn sm bad" onclick="UI.slip.lines.splice(' + i + ',1);slipLines()">×</button></div></div>'; }).join('') : '<div class="muted small" style="padding:6px 0">尚未加入料件，請先搜尋並點選。</div>';
+}
+async function slipQtyChk(i) {
+  const S = slipSt(), l = S.lines[i]; if (!l || !(num(l.qty) > 0)) return;
+  const m = IX.mat[l.mid], have = stockOf(l.mid).total, others = S.lines.reduce((a, x, k) => a + (k !== i && x.mid === l.mid ? num(x.qty) : 0), 0);
+  if (others + num(l.qty) <= have + 1e-9) return;
+  const can = Math.max(0, Math.round((have - others) * 10000) / 10000);
+  const ok = await ask('⚠ 庫存不足', { msg: '「' + label(m) + '」目前庫存只有 ' + fmtN(have) + ' ' + m.單位 + (others > 0 ? '（本單其他列已領 ' + fmtN(others) + '）' : '') + '，你填了 ' + fmtN(l.qty) + '，超過庫存。要改成最多可領的 ' + fmtN(can) + ' ' + m.單位 + ' 嗎？', ok: '改為 ' + fmtN(can) });
+  if (ok) l.qty = String(can); render();
+}
+function slipLinesHint() { clearTimeout(slipLinesHint.t); slipLinesHint.t = setTimeout(() => { const a = document.activeElement, i = a && a.classList.contains('slipQty') ? [...document.querySelectorAll('.slipQty')].indexOf(a) : -1, pos = a ? a.selectionStart : null; slipLines(); if (i >= 0) { const n = document.querySelectorAll('.slipQty')[i]; if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } } }, 400); }
+let SLIPPAD = null, slipPadSave = () => {};
+function slipSignBtn() { const b = $('#slipSignBtn'), c = $('#slipPad'); if (b) { b.textContent = UI.signOn ? '⏹ 停止簽名' : '✍ 開始簽名（滑過就留字跡）'; b.className = 'btn sm' + (UI.signOn ? ' pri' : ''); } if (c && c.parentElement) c.parentElement.style.borderColor = UI.signOn ? 'var(--pri,#1f5fbf)' : ''; }
+function slipSignToggle() { UI.signOn = !UI.signOn; if (!UI.signOn) slipPadSave(); slipSignBtn(); }
+function slipPadInit() {
+  const c = $('#slipPad'); if (!c) return; slipLines(); slipSearch();
+  const ctx = c.getContext('2d'); ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
+  const S = slipSt(), ph = $('#slipPh');
+  if (S.sig) { const im = new Image(); im.onload = () => { ctx.drawImage(im, 0, 0, c.width, c.height); if (ph) ph.style.display = 'none'; }; im.src = S.sig; }
+  let down = false, last = null; UI.signOn = false; slipSignBtn();
+  const pt = e => { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) * c.width / r.width, y: (e.clientY - r.top) * c.height / r.height }; };
+  const seg = e => { const p = pt(e); if (last) { ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); } else { ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, 7); ctx.fillStyle = '#111'; ctx.fill(); } last = p; if (ph) ph.style.display = 'none'; };
+  const save = () => { S.sig = ctx.getImageData(0, 0, c.width, c.height).data.some(v => v) ? slipSigData(c) : ''; };
+  c.onpointerdown = e => { e.preventDefault(); down = true; last = null; try { c.setPointerCapture(e.pointerId); } catch (x) {} seg(e); };
+  // 簽名模式：不用按著，滑鼠／手指滑過就會出現字跡
+  c.onpointermove = e => { if (!down && !UI.signOn) return; e.preventDefault(); seg(e); };
+  const up = e => { down = false; if (e.pointerType !== 'mouse' || !UI.signOn) { last = null; } save(); };
+  c.onpointerup = up; c.onpointercancel = e => { down = false; last = null; save(); };
+  c.onpointerleave = e => { if (e.pointerType === 'mouse') { last = null; save(); } };
+  slipPadSave = () => { last = null; down = false; S.sig = (ctx.getImageData(0, 0, c.width, c.height).data.some(v => v) ? slipSigData(c) : ''); };
+  SLIPPAD = c;
+}
+function slipSigData(c) {
+  let d = c.toDataURL('image/png');
+  if (d.length > 44000) { const t = document.createElement('canvas'); t.width = c.width / 2; t.height = c.height / 2; const x = t.getContext('2d'); x.drawImage(c, 0, 0, t.width, t.height); d = t.toDataURL('image/png'); }
+  return d;
+}
+function slipPadClear() { const c = $('#slipPad'); if (!c) return; c.getContext('2d').clearRect(0, 0, c.width, c.height); slipSt().sig = ''; const ph = $('#slipPh'); if (ph) ph.style.display = ''; }
+async function slipSubmit() {
+  const S = slipSt(); if (UI.signOn) { slipPadSave(); UI.signOn = false; slipSignBtn(); } if (!S.lines.length) return toast('請先加入要領的料件', 'err');
+  const sum = {};
+  for (const l of S.lines) { const m = IX.mat[l.mid]; if (!(num(l.qty) > 0)) return toast('「' + label(m) + '」請填數量', 'err'); sum[l.mid] = (sum[l.mid] || 0) + num(l.qty); }
+  for (const k of Object.keys(sum)) { const m = IX.mat[k], have = stockOf(k).total; if (sum[k] > have + 1e-9) { await ask('⚠ 庫存不足，無法送出', { msg: '「' + label(m) + '」本單共領 ' + fmtN(sum[k]) + ' ' + m.單位 + '，但庫存只有 ' + fmtN(have) + ' ' + m.單位 + '。請修改數量。', ok: '知道了' }); return; } }
+  if (!D.me && !selVal('slipP')) return toast('請選擇領料人', 'err');
+  if (!S.sig) return toast('請先簽名', 'err');
+  const date = $('#slipDate').value || today(); if (date > today()) return toast('領料日期不能晚於今天', 'err');
+  if (S.loc.trim()) { const bad = Object.keys(sum).filter(k => (locStockOf(k)[S.loc.trim()] || 0) < sum[k] - 1e-9); if (bad.length && !(await ask('儲位庫存不足', { msg: '「' + S.loc.trim() + '」的庫存不夠：' + bad.map(k => label(IX.mat[k])).join('、') + '。仍要送出嗎？', ok: '仍要送出' }))) return; }
+  const rows = Object.keys(sum).map(k => esc(label(IX.mat[k])) + '　<b>' + fmtN(sum[k]) + ' ' + esc(IX.mat[k].單位) + '</b>').join('<br>');
+  if (!(await ask('確認送出領料單？', { html: '<div class="small">' + rows + '</div><div class="small muted" style="margin-top:6px">送出後會扣庫存並留存簽名。</div>', ok: '確認送出' }))) return;
+  const b = $('#slipBtn'); if (b) b.disabled = true;
+  try {
+    const r = await call('issueSlip', { date: date, loc: S.loc, note: S.note, person: isAdmin() ? S.person : selVal('slipP'), signature: S.sig, lines: S.lines.map(l => ({ materialId: l.mid, qty: num(l.qty) })) });
+    if (r && r.__boot) setData(r.__boot);
+    UI.slipDone = (r && r.result && r.result.no) || ''; UI.slip = null; toast('領料單已送出'); render(); window.scrollTo(0, 0);
+  } catch (e) { toast(e.message, 'err'); if ($('#slipBtn')) $('#slipBtn').disabled = false; }
+}
+async function slipOpen(no) {
+  const h = (D.slips || []).find(x => x.單號 === no); if (!h) return toast('找不到領料單', 'err');
+  let items = []; try { items = JSON.parse(h.明細 || '[]'); } catch (e) {}
+  openModal('<h2>領料單 ' + esc(no) + '</h2><div class="small muted">日期 ' + esc(h.日期) + '　領料人 ' + esc(h.領料人) + (h.儲位 ? '　儲位 ' + esc(h.儲位) : '') + '</div>' +
+    '<div class="tbl" style="margin-top:8px"><table><thead><tr><th>材料</th><th class="num">數量</th></tr></thead><tbody>' + items.map(x => '<tr><td>' + esc(x.name) + '</td><td class="num">' + fmtN(x.qty) + ' ' + esc(x.unit) + '</td></tr>').join('') + '</tbody></table></div>' +
+    (h.備註 ? '<div class="small" style="margin-top:6px">備註：' + esc(h.備註) + '</div>' : '') +
+    '<div style="margin-top:10px"><div class="small muted">簽名</div><div id="slipSigBox" class="muted small">載入中…</div></div>' +
+    '<div class="row end" style="margin-top:14px">' + (isAdmin() ? '<button class="btn bad" onclick="slipVoid(\'' + esc(no) + '\')">作廢此單</button>' : '') + '<button class="btn" onclick="slipPrint(\'' + esc(no) + '\')">🖨 列印</button><button class="btn pri" onclick="closeModal()">關閉</button></div>', true);
+  try {
+    const r = await call('slipSig', { no: no }); SLIPSIG[no] = r.sig || '';
+    const bx = $('#slipSigBox'); if (bx) bx.innerHTML = r.sig ? '<img src="' + r.sig + '" style="max-width:100%;height:110px;border:1px solid var(--line);border-radius:8px;background:#fff">' : '（無簽名）';
+  } catch (e) { const bx = $('#slipSigBox'); if (bx) bx.textContent = '簽名讀取失敗'; }
+}
+const SLIPSIG = {};
+function slipPrint(no) {
+  const h = (D.slips || []).find(x => x.單號 === no); if (!h) return;
+  let items = []; try { items = JSON.parse(h.明細 || '[]'); } catch (e) {}
+  const w = window.open('', '_blank'); if (!w) return toast('瀏覽器擋住了列印視窗，請允許彈出視窗', 'err');
+  w.document.write('<html><head><meta charset="utf-8"><title>領料單 ' + esc(no) + '</title><style>body{font-family:sans-serif;padding:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:6px 10px;text-align:left}</style></head><body><h2>領料單　' + esc(no) + '</h2><p>日期：' + esc(h.日期) + '　領料人：' + esc(h.領料人) + (h.儲位 ? '　儲位：' + esc(h.儲位) : '') + '</p><table><tr><th>材料</th><th>數量</th></tr>' +
+    items.map(x => '<tr><td>' + esc(x.name) + '</td><td>' + fmtN(x.qty) + ' ' + esc(x.unit) + '</td></tr>').join('') + '</table>' + (h.備註 ? '<p>備註：' + esc(h.備註) + '</p>' : '') + '<p>領料人簽名：<br>' + (SLIPSIG[no] ? '<img src="' + SLIPSIG[no] + '" style="height:110px">' : '') + '</p></body></html>');
+  w.document.close(); setTimeout(() => w.print(), 300);
+}
+async function slipVoid(no) {
+  if (!(await ask('作廢領料單 ' + no + '？', { msg: '會刪除這張領料單與它的所有領出紀錄，庫存回復。', danger: true, ok: '作廢' }))) return;
+  try { const r = await call('voidSlip', { no: no }); if (r && r.__boot) setData(r.__boot); closeModal(); toast('已作廢 ' + no); render(); } catch (e) { toast(e.message, 'err'); }
+}
 /** 各存放位置目前的庫存（依進場／期初的存放位置加、領出的取料位置減） */
 function locStockOf(mid) {
   const r = {};
@@ -1794,10 +2050,11 @@ function issChange() {
     '<div class="grid2"><div><label>取料位置</label>' + pickLocField(m) +
     '</div><div><label>經手人員</label>' + personField('issPerson') + '</div></div>' +
     '<label>備註</label><input class="inp" id="issNote">' +
-    '<button class="btn pri big" id="issBtn" onclick="doIssue()">確認' + (wire ? '施工紀錄' : '領出') + '</button>';
+    '<div class="row" style="gap:8px;margin-top:12px"><button class="btn pri big" id="issBtn" style="flex:1;margin:0" onclick="doIssue()">確認' + (wire ? '施工紀錄' : '領出') + '</button>' +
+    '<button class="btn big" id="issAddBtn" style="flex:1;margin:0" onclick="doIssue(true)">＋ 加入清單，再領下一項</button></div>';
   issUseHint();
 }
-async function doIssue() {
+async function doIssue(add) {
   const m = IX.mat[$('#issMat').value]; if (!m) return toast('請選擇物料', 'err');
   const wire = isWire(m), f = useFactor(m), uu = useUnit(m);
   const q = readQty('iss', m), ru = readUse(m);
@@ -1819,6 +2076,12 @@ async function doIssue() {
     site: selVal('issSite'), place: $('#issPlace').value.trim(), note: $('#issNote').value, used: ru.used, date: $('#issDate').value };
   if (p.date > today()) return toast('施工日期不能晚於今天', 'err');
   if (ru.usedV) p.usedVariants = ru.usedV;
+  if (add) {   // 加入清單：先不送出，可再選下一項材料，最後一次送出全部
+    const inCart = (UI.issCart || []).filter(x => x.mid === m.物料ID).reduce((a, x) => a + num(x.p.qty), 0);
+    if (inCart + num(p.qty) > st.total + 1e-9) return toast('清單內「' + label(m) + '」合計超過庫存（目前 ' + fmtN(st.total) + ' ' + m.單位 + '）', 'err');
+    (UI.issCart || (UI.issCart = [])).push({ mid: m.物料ID, name: label(m), p: p, desc: (num(p.qty) > 0 ? '扣料 ' + fmtN(p.qty) + ' ' + m.單位 : '未扣料（使用現場餘料）') + (num(p.used) > 0 ? '，實際使用 ' + fmtN(p.used) + ' ' + uu : '') + (p.place ? '，' + p.place : '') });
+    UI.lastIss = null; toast('已加入清單（共 ' + UI.issCart.length + ' 項），可繼續選下一項材料'); render(); window.scrollTo(0, 0); return;
+  }
   $('#issBtn').disabled = true;
   try {
     await run('issue', p);
@@ -1828,6 +2091,22 @@ async function doIssue() {
       vtxt: c.rows.some(r => r.k) ? c.rows.map(r => r.k + ' ' + (r.iq > 0 ? fmtN(r.iq) + m.單位 : '用餘料') + '→' + fmtN(r.use) + uu).join('、') : '' };
     render(); window.scrollTo(0, 0);
   } catch (e) { const b = $('#issBtn'); if (b) b.disabled = false; }
+}
+
+function issCartHtml() {
+  const C = UI.issCart || []; if (!C.length) return '';
+  return '<div class="card" style="border:2px solid var(--pri,#1f5fbf)"><div class="row"><h2 style="margin:0">📋 領出清單（' + C.length + ' 項，尚未送出）</h2><span class="sp"></span><button class="btn sm" onclick="UI.issCart=[];render()">清空</button></div>' +
+    C.map((x, i) => '<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap"><div style="flex:1;min-width:0"><b>' + esc(x.name) + '</b><br><span class="small muted">' + esc(x.desc) + '</span></div><button class="btn sm bad" onclick="UI.issCart.splice(' + i + ',1);render()">×</button></div>').join('') +
+    '<div class="small muted" style="margin:8px 0">在下方繼續選材料，按「＋ 加入清單」；全部加好後按這裡一次送出。</div><button class="btn pri big" id="issCartBtn" onclick="issCartSend()">送出全部（' + C.length + ' 項）</button></div>';
+}
+async function issCartSend() {
+  const C = (UI.issCart || []).slice(); if (!C.length) return;
+  if (!(await ask('送出領出清單？', { html: '<div class="small">' + C.map(x => esc(x.name) + '：' + esc(x.desc)).join('<br>') + '</div>', ok: '確認送出（' + C.length + ' 項）' }))) return;
+  const b = $('#issCartBtn'); if (b) b.disabled = true;
+  let ok = 0;
+  try { for (const x of C) { await run('issue', x.p); ok++; UI.issCart.shift(); } toast('已送出 ' + ok + ' 項'); }
+  catch (e) { toast('已送出 ' + ok + ' 項，第 ' + (ok + 1) + ' 項「' + C[ok].name + '」失敗，其餘留在清單裡', 'err'); }
+  render(); window.scrollTo(0, 0);
 }
 
 /* ---------- 進場與施工紀錄表 ---------- */
@@ -1872,7 +2151,7 @@ PAGES.record = function () {
 /** 各區域（工地／施工地點）的各項材料已使用總量 */
 function recordArea() {
   const site = UI.raSite || '', q = (UI.raQ || '').trim().toLowerCase(), f = UI.raF || '', t2 = UI.raT || '', by = UI.raBy || 'area';
-  const outs = (D.txns || []).filter(t => (t.類型 === '領出' || t.類型 === '區域分配') && (!site || t.工地 === site) &&
+  const outs = expandSlipTxns(D.txns || []).filter(t => (t.類型 === '領出' || t.類型 === '區域分配') && (!site || t.工地 === site) &&
     (!f || t.時間.slice(0, 10) >= f) && (!t2 || t.時間.slice(0, 10) <= t2) &&
     (!q || hit((t.工地 || '') + ' ' + (t.施工地點 || '') + ' ' + label(IX.mat[t.物料ID]) + ' ' + (t.物料名稱 || ''), q)));
   // 彙總：區域 → 物料
@@ -2714,6 +2993,8 @@ PAGES.settings = function () {
       '<h3>角色</h3><p class="muted small">每行一個，例如：辦公室、工地、監造。「管理員」「一般」為固定角色，不用列在這裡。</p>' +
       '<textarea class="inp" style="min-height:100px;max-width:360px" id="ls_角色">' + esc((D.roles || []).filter(r => r !== '管理員' && r !== '一般').join('\n')) + '</textarea>' +
       '<div><button class="btn sm" style="margin-top:6px" onclick="saveList(\'角色\')">儲存角色</button></div>';
+  } else if (t === 'unit') {
+    body = unitSettingsHtml();
   } else if (t === 'legacy') {
     body = '<h3 style="margin-top:0">A. 舊「材料進場與自檢管理」網頁的資料</h3>' +
       '<p class="muted small">選擇「舊資料匯入.json」檔案。會匯入：七大類名稱、材料細項（含規格、單位、購買流程、供應商）、每一筆進場與施工紀錄、自檢文件與送審狀態。名稱＋規格已存在的物料不會重複建立。只能匯入一次。</p>' +
@@ -2727,7 +3008,7 @@ PAGES.settings = function () {
       [['人員', D.persons, '人員'], ['大項目', D.categories, '大類（七大類＋吊管支架）'], ['共用文件', D.shareKeys, '可共用的自檢文件（關鍵字）']].map(x => '<div><label>' + x[2] + '</label><textarea class="inp" style="min-height:220px" id="ls_' + x[0] + '">' + esc((x[1] || []).join('\n')) + '</textarea>' +
         '<button class="btn sm" style="margin-top:6px" onclick="saveList(\'' + x[0] + '\')">儲存' + x[0] + '</button></div>').join('') + '</div>';
   }
-  return '<div class="card"><h2>系統設定</h2><div class="tabs">' + [['perm', '頁面權限'], ['user', '帳號管理'], ['list', '下拉清單'], ['legacy', '匯入舊資料']].map(x =>
+  return '<div class="card"><h2>系統設定</h2><div class="tabs">' + [['perm', '頁面權限'], ['user', '帳號管理'], ['list', '下拉清單'], ['unit', '施工單位'], ['legacy', '匯入舊資料']].map(x =>
     '<button class="' + (t === x[0] ? 'on' : '') + '" onclick="UI.setTab=\'' + x[0] + '\';render()">' + x[1] + '</button>').join('') + '</div>' + body + '</div>';
 };
 function pageUrl(id) { return location.href.split('#')[0] + '#' + id; }
@@ -2771,6 +3052,22 @@ async function savePerms() {
   });
   if (bad) return toast('「' + bad + '」選了指定角色，但沒有勾選任何角色', 'err');
   await run('savePerms', { perms: perms }); toast('權限已儲存');
+}
+/* ---------- 施工單位設定：每個單位的施工人員名單（施工地點登記時勾選當天人員） ---------- */
+let SU = null;
+function suInit() { SU = (D.units || []).map(u => ({ name: u.單位, members: list(u.施工人員).join('\n') })); }
+function unitSettingsHtml() {
+  if (!SU) suInit();
+  return '<p class="muted small">設定有哪些施工單位，以及每個單位的施工人員（每行一位）。到「領出／施工 → 施工地點登記」時，先選施工單位，再從這裡的名單勾選當天施工人員。</p>' +
+    (SU.length ? SU.map((u, i) => '<div class="card" style="box-shadow:none;border:1px solid var(--line);margin:0 0 10px"><div class="row" style="flex-wrap:nowrap;gap:8px"><input class="inp" style="flex:1" placeholder="施工單位名稱" value="' + esc(u.name) + '" oninput="SU[' + i + '].name=this.value">' +
+      '<button class="btn sm bad" onclick="SU.splice(' + i + ',1);render()">刪除單位</button></div><label class="small muted">施工人員（每行一位）</label><textarea class="inp" style="min-height:110px" oninput="SU[' + i + '].members=this.value">' + esc(u.members) + '</textarea></div>').join('')
+      : '<div class="empty">還沒有施工單位</div>') +
+    '<div class="row" style="gap:8px"><button class="btn" onclick="SU.push({name:\'\',members:\'\'});render()">＋ 新增施工單位</button><button class="btn pri" onclick="saveUnits()">儲存施工單位</button></div>';
+}
+async function saveUnits() {
+  const units = SU.map(u => ({ name: u.name.trim(), members: u.members.split('\n').map(x => x.trim()).filter(Boolean) })).filter(u => u.name);
+  if (SU.some(u => !u.name.trim() && u.members.trim())) return toast('有施工人員的單位需要填單位名稱', 'err');
+  await run('saveUnits', { units: units }); SU = null; toast('施工單位已儲存'); render();
 }
 async function saveList(sheet) {
   await run('saveList', { sheet: sheet, items: $('#ls_' + sheet).value.split('\n') }); toast(sheet + '清單已儲存');
