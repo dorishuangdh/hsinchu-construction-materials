@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-03.11';   // 前端版本
+const APP_VER = '2026-12-04.1';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部' };
 
@@ -1836,8 +1836,8 @@ function slipView() {
     '<label>儲位（從哪個儲位取料，選填）</label><input class="inp" list="slipLocs" value="' + esc(S.loc) + '" oninput="UI.slip.loc=this.value" placeholder="選擇或輸入儲位"><datalist id="slipLocs">' + locs.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
     '<label>備註</label><input class="inp" value="' + esc(S.note) + '" oninput="UI.slip.note=this.value">' +
     '<label style="margin-top:12px">領料人簽名 <span class="muted small" style="font-weight:400">用手指或滑鼠在框內簽名</span></label>' +
-    '<div style="border:2px dashed var(--line);border-radius:10px;background:#fff;position:relative"><canvas id="slipPad" width="700" height="260" style="width:100%;height:160px;touch-action:none;display:block;border-radius:10px"></canvas>' +
-    '<span id="slipPh" class="muted" style="position:absolute;left:12px;top:10px;pointer-events:none;font-size:13px">✍ 請在此簽名</span></div>' +
+    '<div style="border:2px dashed var(--line);border-radius:10px;background:#fff;position:relative"><canvas id="slipPad" width="700" height="260" style="width:100%;height:160px;touch-action:pan-y;display:block;border-radius:10px;cursor:not-allowed"></canvas>' +
+    '<span id="slipPh" class="muted" style="position:absolute;left:12px;top:10px;pointer-events:none;font-size:13px">✍ 請先按右下角「開始簽名」再簽名</span></div>' +
     '<div class="row" style="margin-top:6px;gap:8px"><button class="btn sm" type="button" onclick="slipPadClear()">清除重簽</button><span class="sp"></span><button class="btn sm" id="slipSignBtn" type="button" onclick="slipSignToggle()">✍ 開始簽名（滑過就留字跡）</button></div>' +
     '<button class="btn pri big" id="slipBtn" style="margin-top:10px" onclick="slipSubmit()">確認領料並送出</button></div>' +
     '<div class="card"><h2>最近的領料單</h2>' + (hist.length ? '<div class="tbl"><table><thead><tr><th>單號</th><th>日期</th><th>領料人</th><th class="num">品項</th><th>儲位</th><th></th></tr></thead><tbody>' +
@@ -1883,7 +1883,7 @@ async function slipQtyChk(i) {
 }
 function slipLinesHint() { clearTimeout(slipLinesHint.t); slipLinesHint.t = setTimeout(() => { const a = document.activeElement, i = a && a.classList.contains('slipQty') ? [...document.querySelectorAll('.slipQty')].indexOf(a) : -1, pos = a ? a.selectionStart : null; slipLines(); if (i >= 0) { const n = document.querySelectorAll('.slipQty')[i]; if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } } }, 400); }
 let SLIPPAD = null, slipPadSave = () => {};
-function slipSignBtn() { const b = $('#slipSignBtn'), c = $('#slipPad'); if (b) { b.textContent = UI.signOn ? '⏹ 停止簽名' : '✍ 開始簽名（滑過就留字跡）'; b.className = 'btn sm' + (UI.signOn ? ' pri' : ''); } if (c && c.parentElement) c.parentElement.style.borderColor = UI.signOn ? 'var(--pri,#1f5fbf)' : ''; }
+function slipSignBtn() { const b = $('#slipSignBtn'), c = $('#slipPad'); if (b) { b.textContent = UI.signOn ? '⏹ 停止簽名' : '✍ 開始簽名（滑過就留字跡）'; b.className = 'btn sm' + (UI.signOn ? ' pri' : ''); } if (c) { c.style.touchAction = UI.signOn ? 'none' : 'pan-y'; c.style.cursor = UI.signOn ? 'crosshair' : 'not-allowed'; c.style.opacity = UI.signOn ? '1' : '.65'; if (c.parentElement) c.parentElement.style.borderColor = UI.signOn ? 'var(--pri,#1f5fbf)' : ''; } const ph = $('#slipPh'); if (ph && !slipSt().sig) ph.textContent = UI.signOn ? '✍ 請在此簽名' : '✍ 請先按右下角「開始簽名」再簽名'; }
 function slipSignToggle() { UI.signOn = !UI.signOn; if (!UI.signOn) slipPadSave(); slipSignBtn(); }
 function slipPadInit() {
   const c = $('#slipPad'); if (!c) return; slipLines(); slipSearch();
@@ -1894,9 +1894,9 @@ function slipPadInit() {
   const pt = e => { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) * c.width / r.width, y: (e.clientY - r.top) * c.height / r.height }; };
   const seg = e => { const p = pt(e); if (last) { ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); } else { ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, 7); ctx.fillStyle = '#111'; ctx.fill(); } last = p; if (ph) ph.style.display = 'none'; };
   const save = () => { S.sig = ctx.getImageData(0, 0, c.width, c.height).data.some(v => v) ? slipSigData(c) : ''; };
-  c.onpointerdown = e => { e.preventDefault(); down = true; last = null; try { c.setPointerCapture(e.pointerId); } catch (x) {} seg(e); };
+  c.onpointerdown = e => { if (!UI.signOn) return; e.preventDefault(); down = true; last = null; try { c.setPointerCapture(e.pointerId); } catch (x) {} seg(e); };
   // 簽名模式：不用按著，滑鼠／手指滑過就會出現字跡
-  c.onpointermove = e => { if (!down && !UI.signOn) return; e.preventDefault(); seg(e); };
+  c.onpointermove = e => { if (!UI.signOn) return; e.preventDefault(); seg(e); };
   const up = e => { down = false; if (e.pointerType !== 'mouse' || !UI.signOn) { last = null; } save(); };
   c.onpointerup = up; c.onpointercancel = e => { down = false; last = null; save(); };
   c.onpointerleave = e => { if (e.pointerType === 'mouse') { last = null; save(); } };
