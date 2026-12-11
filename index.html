@@ -224,9 +224,9 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-08.2';   // 前端版本
+const APP_VER = '2026-12-11.2';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
-const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部' };
+const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
 function toast(msg, type) {
   const d = document.createElement('div'); d.textContent = msg; if (type) d.className = type;
@@ -332,10 +332,11 @@ function index() {
     (IX.tBy[t.物料ID] = IX.tBy[t.物料ID] || []).push(t);
     if (t.類型 === '區域分配' || t.類型 === '移倉') return;   // 期初區域用量補登、移倉：不影響總庫存
     const s = IX.stock[t.物料ID] || (IX.stock[t.物料ID] = { total: 0, v: {}, inQ: 0, outQ: 0 });
-    const q = num(t.數量), sg = (t.類型 === '領出' || t.類型 === '盤虧') ? -1 : 1;
+    const q = num(t.數量), sg = (t.類型 === '領出' || t.類型 === '盤虧' || t.類型 === '退貨') ? -1 : 1;
     s.total += sg * q;
     if (t.類型 === '盤盈' || t.類型 === '盤虧') return;   // 盤點調整：只改庫存，不算進場／領用
-    if (sg > 0) s.inQ += q; else s.outQ += q;
+    if (t.類型 === '退貨') s.inQ -= q;                     // 退給廠商：扣回已進場數量，不算領用
+    else if (sg > 0) s.inQ += q; else s.outQ += q;
     const o = pj(t.分項明細); if (o) Object.keys(o).forEach(k => s.v[k] = (s.v[k] || 0) + sg * num(o[k]));
   });
   (D.batches || []).forEach(b => { IX.bat[b.批次ID] = b; (IX.bBy[b.物料ID] = IX.bBy[b.物料ID] || []).push(b); });
@@ -718,13 +719,52 @@ PAGES.stock = function () {
   }, null, !q);
   const btns = '<div class="cats" style="margin-top:12px">' + cats.map(x => '<button class="' + (!q && x === c ? 'on' : '') + '" data-c="' + esc(x) + '" onclick="UI.stC=this.dataset.c;UI.stQ=\'\';render()">' +
     esc(catLabel(x)) + ' <span class="cn">' + all.filter(m => grp(m) === x).length + '</span></button>').join('') + '</div>';
-  return '<div class="card"><div class="row"><h2 style="margin:0">庫存總覽</h2><span class="sp"></span><span class="muted small">共 ' + all.length + ' 項</span>' + (can('receive') && can('issue') ? '<button class="btn pri" style="margin-left:8px" onclick="stkStart()">📋 總盤點</button>' : '') + '</div>' +
+  return '<div class="card"><div class="row"><h2 style="margin:0">庫存總覽</h2><span class="sp"></span><span class="muted small">共 ' + all.length + ' 項</span>' + (can('receive') && can('issue') ? '<button class="btn" style="margin-left:8px" onclick="rtOpen()">↩ 退貨</button><button class="btn pri" style="margin-left:8px" onclick="stkStart()">📋 總盤點</button>' : '') + '</div>' +
     '<input class="inp" style="margin-top:10px" placeholder="🔍 搜尋全部大類的材料（名稱、別名、規格、合約）" value="' + esc(q) + '" id="q_stQ" oninput="UI.stQ=this.value;rerenderKeep(this)">' + btns +
     (q ? '<div class="small muted" style="margin:4px 0 8px">搜尋「' + esc(q) + '」：共 ' + ms.length + ' 項（全部大類）　<a href="#" onclick="UI.stQ=\'\';render();return false">清除搜尋</a></div>'
        : '<h3 style="margin:6px 0 8px">' + esc(catLabel(c)) + '　<span class="muted small" style="font-weight:400">' + ms.length + ' 項</span></h3>') +
     '<div class="tbl"><table class="stk"><thead><tr><th></th><th>名稱／規格</th><th>存放位置／數量</th><th class="num">實際庫存</th><th class="num">在途</th><th class="num">總數量（換算）</th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="6" class="empty">' + (q ? '找不到符合的材料' : '尚無物料') + '</td></tr>') + '</tbody></table></div></div>';
 };
+/* ---------- 退貨（退給廠商）：扣庫存、扣回已進場數量，可指定進場批次 ---------- */
+const RT_REASONS = ['規格不符', '數量錯誤（多送）', '品質不良／瑕疵', '運送損壞', '施工需求變更', '其他'];
+function rtOpen(mid) {
+  openModal('<h2>↩ 退貨（退給廠商）</h2><p class="muted small">退貨會扣庫存，並把「已進場數量」一併扣回，合約剩餘量恢復，可再請購補足。</p>' +
+    '<label>退貨材料</label>' + matPicker('rtMat', 'rtChange', m => stockOf(m.物料ID).total > 1e-9) + '<div id="rtBody"></div>');
+  if (mid) { $('#rtMat').value = mid; rtChange(); }
+}
+function rtChange() {
+  const mid = $('#rtMat').value, box = $('#rtBody'); if (!mid) { box.innerHTML = ''; return; }
+  const m = IX.mat[mid], st = stockOf(mid), vs = list(m.分項), locs = Object.entries(locStockOf(mid)).filter(([k, v]) => v > 1e-9);
+  const bats = (IX.bBy[mid] || []).filter(b => num(b.數量) > 1e-9).slice().reverse();
+  box.innerHTML = '<div class="small muted" style="margin:6px 0">目前庫存 <b>' + fmtN(st.total) + '</b> ' + esc(m.單位) + '，已進場 ' + fmtN(st.inQ) + ' ' + esc(m.單位) + '</div>' +
+    (vs.length ? '<label>各顏色退貨數量</label><div class="row" style="gap:6px 12px">' + vs.map(k => '<label class="small" style="font-weight:400">' + esc(k) + '（存 ' + fmtN(st.v[k] || 0) + '）<br><input class="inp rtV" data-k="' + esc(k) + '" type="number" step="any" min="0" inputmode="decimal" style="width:84px;text-align:right"></label>').join('') + '</div>'
+      : '<label>退貨數量（' + esc(m.單位) + '）</label><input class="inp" id="rtQty" type="number" step="any" min="0" inputmode="decimal">') +
+    (locs.length ? '<label>從哪個存放位置退出（選填）</label><select class="inp" id="rtLoc"><option value="">— 不指定 —</option>' + locs.map(([k, v]) => '<option value="' + esc(k) + '">' + esc(k || '（未指定位置）') + '（存 ' + fmtN(v) + '）</option>').join('') + '</select>' : '') +
+    (bats.length ? '<label>對應進場批次（選填；選了會一併扣減該批數量）</label><select class="inp" id="rtBat"><option value="">— 不指定 —</option>' + bats.map(b => '<option value="' + b.批次ID + '">進場 ' + esc(b.進場日期) + '　' + fmtN(b.數量) + ' ' + esc(m.單位) + (billedOf(b) ? '　⚠ 已請款' : '') + '</option>').join('') + '</select>' : '') +
+    '<div class="grid2"><div><label>退貨原因（必填）</label><select class="inp" id="rtReason"><option value="">— 請選擇 —</option>' + RT_REASONS.map(x => '<option>' + esc(x) + '</option>').join('') + '</select></div><div><label>退貨日期</label><input type="date" class="inp" id="rtDate" value="' + today() + '" max="' + today() + '"></div></div>' +
+    '<div class="grid2"><div><label>廠商（選填）</label><input class="inp" id="rtVendor"></div><div><label>備註（選填）</label><input class="inp" id="rtNote"></div></div>' +
+    '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="rtBtn" onclick="rtSubmit()">確認退貨</button></div>';
+}
+async function rtSubmit() {
+  const mid = $('#rtMat').value, m = IX.mat[mid], st = stockOf(mid), vs = list(m.分項);
+  let qty = 0, variants;
+  if (vs.length) { variants = {}; document.querySelectorAll('.rtV').forEach(i => { if (num(i.value) > 0) variants[i.dataset.k] = num(i.value); }); qty = Object.values(variants).reduce((a, x) => a + x, 0); }
+  else qty = num($('#rtQty').value);
+  if (!(qty > 0)) return toast('請填退貨數量', 'err');
+  if (qty > st.total + 1e-9) return toast('庫存不足：目前 ' + fmtN(st.total) + ' ' + m.單位, 'err');
+  if (!$('#rtReason').value) return toast('請選擇退貨原因', 'err');
+  const bat = $('#rtBat') ? $('#rtBat').value : '', b = bat ? IX.bat[bat] : null;
+  if (b && qty > num(b.數量) + 1e-9) return toast('退貨數量超過這批進場的數量（' + fmtN(b.數量) + '）', 'err');
+  if (b && billedOf(b) && !(await ask('這批已請款', { msg: '這個進場批次已經請款，退貨後請記得和廠商、請款單做後續處理。仍要退貨嗎？', ok: '仍要退貨' }))) return;
+  const pl = { materialId: mid, qty: qty, variants: variants, location: $('#rtLoc') ? $('#rtLoc').value : '', batchId: bat, reason: $('#rtReason').value, vendor: $('#rtVendor').value, note: $('#rtNote').value, date: $('#rtDate').value };
+  if (!(await ask('確認退貨？', { html: '<b>' + esc(label(m)) + '</b>　退 <b>' + fmtN(qty) + ' ' + esc(m.單位) + '</b><div class="small muted" style="margin-top:6px">庫存 ' + fmtN(st.total) + ' → ' + fmtN(st.total - qty) + '；已進場 ' + fmtN(st.inQ) + ' → ' + fmtN(st.inQ - qty) + '</div>', ok: '確認退貨' }))) return;
+  $('#rtBtn') && ($('#rtBtn').disabled = true);
+  try {
+    await run('returnVendor', pl);
+    closeModal(); toast('已退貨 ' + fmtN(qty) + ' ' + m.單位); render();
+  } catch (e) { if ($('#rtBtn')) $('#rtBtn').disabled = false; }
+}
 /* ---------- 總盤點：輸入實盤數量，直接以差額盤盈（加）／盤虧（扣） ---------- */
 function stkStart() { UI.stk = { c: {}, note: '', date: '' }; UI.stkQ = ''; render(); window.scrollTo(0, 0); }
 function stkCancel() { UI.stk = null; render(); }
@@ -845,6 +885,23 @@ function useMatRows(g) {
   }
   return h;
 }
+/* ---------- 施工地點輸入：可直接輸入新地點，也可按 ▾ 從已記錄的地點挑選（不受已填內容影響） ---------- */
+function placeInput(o) {
+  return '<span class="pbox" style="position:relative;display:flex;gap:4px;' + (o.style || 'flex:1') + '"><input class="inp" ' + (o.id ? 'id="' + o.id + '" ' : '') + 'placeholder="' + esc(o.ph || '') + '" style="flex:1;min-width:0" value="' + esc(o.val || '') + '"' + (o.oninput ? ' oninput="' + o.oninput + '"' : '') + ' autocomplete="off">' +
+    '<button type="button" class="btn" style="padding:0 12px" onmousedown="event.preventDefault()" onclick="pbOpen(this)">▾</button></span>';
+}
+function pbClose() { const e = document.getElementById('pbPanel'); if (e) e.remove(); }
+function pbOpen(btn) {
+  const had = document.getElementById('pbPanel'); pbClose(); if (had && had.__for === btn) return;
+  const inp = btn.parentNode.querySelector('input'), r = inp.getBoundingClientRect(), ps = usePlaces(), d = document.createElement('div');
+  d.id = 'pbPanel'; d.__for = btn;
+  d.style.cssText = 'position:fixed;z-index:90;left:' + r.left + 'px;top:' + (r.bottom + 2) + 'px;width:' + Math.max(r.width + 50, 220) + 'px;max-height:260px;overflow:auto;background:#fff;border:1px solid #c9d1dc;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18)';
+  d.innerHTML = (ps.length ? ps.map((x, i) => '<div class="pbi" data-i="' + i + '" style="padding:10px 12px;border-bottom:1px solid #eef1f5;cursor:pointer">' + esc(x) + '</div>').join('') : '<div class="muted small" style="padding:10px 12px">還沒有已記錄的地點</div>') +
+    '<div class="muted small" style="padding:8px 12px;background:#f6f8fb">也可以直接在欄位輸入新的地點</div>';
+  d.onclick = e => { const it = e.target.closest('.pbi'); if (!it) return; inp.value = ps[+it.dataset.i]; inp.dispatchEvent(new Event('input', { bubbles: true })); pbClose(); };
+  document.body.appendChild(d);
+}
+document.addEventListener('mousedown', e => { if (!e.target.closest('#pbPanel') && !e.target.closest('.pbox')) pbClose(); });
 function usePlaces() { return uniq((D.usages || []).map(u => u.施工地點).concat((D.txns || []).map(t => t.施工地點)).filter(Boolean)); }
 function useSelTog(id, on) { const s = UI.useSel || (UI.useSel = new Set()); on ? s.add(id) : s.delete(id); render(); }
 const USE = { id: '', rows: [], unit: '', workers: [] };
@@ -868,12 +925,11 @@ function openUse(id) {
   openModal('<h2>登記用在哪：' + esc(label(m)) + '</h2><div class="small muted">領料單 ' + esc(t.領料單號) + '　領出 ' + fmtN(t.數量) + ' ' + esc(m.單位) + '，尚未登記 <b>' + fmtN(useLeft(t)) + '</b> ' + esc(m.單位) + '。同一項分用在多處，可按「＋ 再加一處」。</div>' +
     '<div id="useRows" style="margin-top:8px"></div><button class="btn sm" onclick="USE.rows.push({place:\'\',qty:\'\'});useDraw()">＋ 再加一處</button>' + unitPicker('use') +
     '<div class="grid2" style="margin-top:10px"><div><label>日期</label><input type="date" class="inp" id="useDate" value="' + today() + '" max="' + today() + '"></div><div><label>備註（選填）</label><input class="inp" id="useNote"></div></div>' +
-    '<datalist id="usePl">' + usePlaces().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
     '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="useBtn" onclick="doUse()">儲存登記</button></div>');
   useDraw();
 }
 function useDraw() {
-  $('#useRows').innerHTML = USE.rows.map((r, i) => '<div class="row" style="gap:6px;flex-wrap:nowrap;margin-bottom:6px"><input class="inp" list="usePl" placeholder="施工地點（例：B1 機房）" style="flex:1" value="' + esc(r.place) + '" oninput="USE.rows[' + i + '].place=this.value">' +
+  $('#useRows').innerHTML = USE.rows.map((r, i) => '<div class="row" style="gap:6px;flex-wrap:nowrap;margin-bottom:6px">' + placeInput({ ph: '施工地點（例：B1 機房）', val: r.place, oninput: 'USE.rows[' + i + '].place=this.value' }) +
     '<input class="inp" type="number" step="any" min="0" inputmode="decimal" style="width:90px;text-align:right" placeholder="數量" value="' + esc(r.qty) + '" oninput="USE.rows[' + i + '].qty=this.value">' +
     (USE.rows.length > 1 ? '<button class="btn sm bad" onclick="USE.rows.splice(' + i + ',1);useDraw()">×</button>' : '') + '</div>').join('');
 }
@@ -894,7 +950,7 @@ function openUseBulk() {
   const sel = [...(UI.useSel || [])].map(id => (D.txns || []).find(x => x.異動ID === id)).filter(t => t && useLeft(t) > 1e-9); if (!sel.length) return;
   openModal('<h2>批次登記到同一施工地點</h2><div class="small muted">選了 ' + sel.length + ' 項，各項「尚未登記」的全部數量都會登記到這個地點。</div>' +
     '<div class="small" style="margin:6px 0">' + sel.map(t => esc(t.物料名稱) + ' ' + fmtN(useLeft(t))).join('、') + '</div>' +
-    '<label>施工地點</label><input class="inp" id="ubPl" list="usePl" placeholder="例：B1 機房"><datalist id="usePl">' + usePlaces().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' + unitPicker('ub') +
+    '<label>施工地點</label>' + placeInput({ id: 'ubPl', ph: '例：B1 機房', style: 'display:flex' }) + unitPicker('ub') +
     '<div class="grid2"><div><label>日期</label><input type="date" class="inp" id="ubDate" value="' + today() + '" max="' + today() + '"></div><div><label>備註（選填）</label><input class="inp" id="ubNote"></div></div>' +
     '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="ubBtn" onclick="doUseBulk()">儲存登記</button></div>');
 }
@@ -1723,8 +1779,9 @@ PAGES.progress = function () {
   const inCat = c => matsSorted(m => grp(m) === c && typeOf(m) === '主材');   // 施工進度只看主材
   // 吊管支架：所有料件換算成重量（kg）後加總，進度＝已施工總重 ÷ 合約總重
   const wInfo = c => { const ms0 = inCat(c), ok = ms0.filter(m => num(m.合約數量) > 0 && num(m.單位重量) > 0);
-    const cw = ok.reduce((a, m) => a + num(m.合約數量) * num(m.單位重量), 0), bw = ok.reduce((a, m) => a + builtOf(m.物料ID) * num(m.單位重量), 0);
-    return { n: ok.length, cw: cw, bw: bw, p: cw > 0 ? bw / cw * 100 : null, miss: ms0.filter(m => num(m.合約數量) > 0 && !(num(m.單位重量) > 0)).length }; };
+    let cw = ok.reduce((a, m) => a + num(m.合約數量) * num(m.單位重量), 0); const cfgW = c === WCAT ? catWeight(c) : 0, auto = cw; if (cfgW > 0) cw = cfgW; let bw = ok.reduce((a, m) => a + builtOf(m.物料ID) * num(m.單位重量), 0);
+    bw += c === WCAT ? wallocSum() : 0;
+    return { n: ok.length, cw: cw, auto: auto, set: cfgW > 0, bw: bw, p: cw > 0 ? bw / cw * 100 : null, miss: ms0.filter(m => num(m.合約數量) > 0 && !(num(m.單位重量) > 0)).length }; };
   const stat = c => {
     if (c === WCAT) { const W = wInfo(c); return { n: W.n, avg: W.p, done: W.p !== null && W.p >= 100 ? W.n : 0, W: W }; }
     const ps = inCat(c).map(progOf).filter(x => x.p !== null);
@@ -1765,13 +1822,23 @@ PAGES.progress = function () {
   const head = '<thead><tr><th>合約項目</th><th class="num">合約數量</th><th class="num">已進場</th><th class="num">已施工</th><th class="num">剩餘</th><th>進度</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
   h += '<div class="card"><h2 style="margin-top:0">' + (q ? '搜尋結果' : esc(catLabel(c))) + '</h2>' +
     (W ? '<div class="pg-all" style="margin:10px 0"><div><div class="small muted">吊管支架總重進度（所有料件換算後加總）</div><div class="pg-big">' + pctTxt(W.p) + '</div>' +
-      '<div class="small">已施工 <b>' + kg(W.bw) + '</b> ／ 合約 <b>' + kg(W.cw) + '</b>　' + (W.cw - W.bw >= 0 ? '剩餘 ' + kg(W.cw - W.bw) : '<span style="color:var(--bad)">超出 ' + kg(W.bw - W.cw) + '</span>') + '</div>' +
+      '<div class="small">已施工 <b>' + kg(W.bw) + '</b> ／ 合約 <b>' + kg(W.cw) + '</b>' + (W.set ? ' <span class="chip pri">已設定合約總重</span>' : W.cw ? ' <span class="chip">依各料件合約數量加總</span>' : '') + (canSet ? ' <a href="#" onclick="setCatW(\'' + esc(c) + '\');return false">⚙ 設定合約總重量</a>' : '') + '　' + (W.cw - W.bw >= 0 ? '剩餘 ' + kg(W.cw - W.bw) : '<span style="color:var(--bad)">超出 ' + kg(W.bw - W.cw) + '</span>') + '</div>' +
       (W.miss ? '<div class="small" style="color:var(--bad)">有 ' + W.miss + ' 項已設合約數量但缺「單位重量」，未納入總重，請到材料管理補上</div>' : '') + '</div>' + progBar(W.p, true) + '</div>' : '') +
     (withC.length ? '<div class="tbl"><table class="pgt">' + (W ? headW : head) + '<tbody>' + withC.map(W ? rowW : row).join('') + '</tbody></table></div>' : '<div class="empty">' + (ms.length ? '這個大類的材料還沒有設定合約數量' : '沒有材料') + '</div>') +
     (noC.length ? '<details style="margin-top:12px"' + (withC.length ? '' : ' open') + '><summary class="small" style="cursor:pointer">未設定合約數量的材料（' + noC.length + ' 項）' + (canSet ? '— 按「設定」填入合約數量後即可計算進度' : '') + '</summary>' +
       '<div class="tbl"><table class="pgt">' + (W ? headW : head) + '<tbody>' + noC.map(W ? rowW : row).join('') + '</tbody></table></div></details>' : '') + '</div>';
   return h;
 };
+function setCatW(cat) {
+  const cur = catWeight(cat), W = null;
+  openModal('<h2>' + esc(catLabel(cat)) + '　合約總重量</h2><p class="small muted">設定整個大項目的合約總重量（kg），施工進度會以這個數字為 100%，不必逐項設定合約數量與單位重量。留空並儲存＝清除，改回依各料件加總。</p>' +
+    '<div class="row"><input class="inp" style="width:180px;text-align:right" type="number" step="any" min="0" inputmode="decimal" id="cwIn" value="' + esc(cur || '') + '"><span>kg</span></div>' +
+    '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" onclick="setCatWDo(\'' + esc(cat) + '\')">儲存</button></div>');
+  setTimeout(() => { const x = $('#cwIn'); if (x) x.focus(); }, 30);
+}
+async function setCatWDo(cat) {
+  try { await run('setCatWeight', { cat: cat, weight: $('#cwIn').value }); closeModal(); toast('已更新合約總重量'); render(); } catch (e) { }
+}
 function setCq(mid) {
   const m = IX.mat[mid], P = progOf(m);
   openModal('<h2>合約數量：' + esc(label(m)) + '</h2><p class="small muted">以「' + esc(useUnit(m)) + '」計' + (useFactor(m) !== 1 ? '（1 ' + esc(m.單位) + ' = ' + fmtN(useFactor(m)) + ' ' + esc(useUnit(m)) + '）' : '') + '。目前已施工 ' + fmtN(P.b) + ' ' + esc(useUnit(m)) + '。留空可清除。</p>' +
@@ -1849,11 +1916,45 @@ function issueSingle() {
     '<label>物料</label>' + matPicker('issMat', 'issChange', m => stockOf(m.物料ID).total > 1e-9 || (isWire(m) && leftoverOf(m.物料ID).total > 1e-9)) + '<div id="issBody"></div></div>';
 }
 PAGES.issue = function () {
-  const t = UI.issTab === 'slip' ? 'slip' : UI.issTab === 'use' ? 'use' : 'one';
+  const t = UI.issTab === 'slip' ? 'slip' : UI.issTab === 'use' ? 'use' : UI.issTab === 'calc' ? 'calc' : 'one';
   return '<div class="tabs" style="margin-bottom:10px"><button class="' + (t === 'one' ? 'on' : '') + '" onclick="UI.issTab=\'one\';render()">系統領出</button>' +
     '<button class="' + (t === 'slip' ? 'on' : '') + '" onclick="UI.issTab=\'slip\';render()">📝 新增領料單（簽名）</button>' +
-    '<button class="' + (t === 'use' ? 'on' : '') + '" onclick="UI.issTab=\'use\';render()">📍 施工地點登記</button></div>' + (t === 'slip' ? slipView() : t === 'use' ? usageView() : issueSingle());
+    '<button class="' + (t === 'use' ? 'on' : '') + '" onclick="UI.issTab=\'use\';render()">📍 施工地點登記</button>' +
+    '<button class="' + (t === 'calc' ? 'on' : '') + '" onclick="UI.issTab=\'calc\';render()">🧮 工程計算</button></div>' + (t === 'slip' ? slipView() : t === 'use' ? usageView() : t === 'calc' ? calcView() : issueSingle());
 };
+/* ---------- 工程計算：吊管吊架主材料，只輸入米數（M），換算重量並統計總重量（純試算，不寫入資料）。
+   單位重量固定寫在這裡（CALC_ITEMS.rate），要調整請改程式；1 支 = 3 M ---------- */
+const CALC_PIPE_LEN = 3;
+const CALC_ITEMS = [
+  { name: '3分（3/8"）全牙螺桿（牙條）', spec: '', rate: 0.43 },
+  { name: '高腳型鋼 41×41', spec: '熱浸鍍鋅・3分有孔C型鋼', rate: 2.68 },
+  { name: '低腳型鋼 41×25', spec: '熱浸鍍鋅・3分有孔C型鋼', rate: 1.72 },
+  { name: '槽鐵', spec: '熱浸鋅', rate: 9.36 },
+  { name: '槽鐵', spec: 'SUS304 不銹鋼', rate: 9.36 },
+  { name: '有孔角鐵', spec: '熱浸鋅', rate: 2.68 },
+  { name: '有孔角鐵', spec: '不銹鋼', rate: 2.7 }
+];
+function calcSt() { return UI.calc || (UI.calc = { m: CALC_ITEMS.map(() => '') }); }
+function calcView() {
+  const st = calcSt();
+  return '<div class="card"><h2>🧮 工程計算</h2><p class="muted small" style="margin-top:-6px">吊管吊架主材料：輸入米數（M），自動換算重量並統計總重量。只做試算，不會扣庫存、也不會存檔。</p>' +
+    CALC_ITEMS.map((c, i) => '<div class="info" style="margin-top:10px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><b>' + esc(c.name) + '</b>' + (c.spec ? '<div class="small muted">' + esc(c.spec) + '</div>' : '') + '</div><span class="small muted" style="white-space:nowrap">1 M = ' + c.rate + ' KG</span></div>' +
+      '<div class="row" style="margin-top:8px;gap:8px;flex-wrap:nowrap;align-items:center">' +
+      '<input class="inp" type="number" inputmode="decimal" step="any" min="0" placeholder="0" style="width:110px;text-align:right" value="' + esc(st.m[i]) + '" oninput="calcIn(' + i + ',this.value)"><span class="muted">M</span>' +
+      '<span style="margin-left:auto;font-size:20px;font-weight:700;color:var(--pri,#1f6feb)"><span id="calR' + i + '">0</span> KG</span></div>' +
+      '<div class="small muted" id="calM' + i + '" style="margin-top:4px"></div></div>').join('') +
+    '<div class="info" style="margin-top:12px;background:#eef6ff"><div class="row" style="justify-content:space-between"><span>總重量</span><b style="font-size:24px"><span id="calTot">0</span> KG</b></div><div class="small muted" id="calTon"></div></div>' +
+    '<div class="row end" style="margin-top:10px"><button class="btn" onclick="calcClear()">全部清除</button></div></div>' +
+    '<img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" style="display:none" onload="calcUpd()">';
+}
+function calcUpd() {
+  const st = calcSt(); let t = 0;
+  CALC_ITEMS.forEach((c, i) => { const m = num(st.m[i]), kg = m * c.rate; t += kg; const e = $('#calR' + i); if (e) e.textContent = fmtN(Math.round(kg * 1000) / 1000); const mm = $('#calM' + i); if (mm) mm.textContent = m > 0 ? '≈ ' + fmtN(Math.round(m / CALC_PIPE_LEN * 100) / 100) + ' 支（1 支 = ' + CALC_PIPE_LEN + ' M）' : ''; });
+  const e = $('#calTot'); if (e) e.textContent = fmtN(Math.round(t * 1000) / 1000);
+  const tn = $('#calTon'); if (tn) tn.textContent = t > 0 ? '≈ ' + fmtN(Math.round(t) / 1000) + ' 噸' : '';
+}
+function calcIn(i, v) { calcSt().m[i] = v; calcUpd(); }
+function calcClear() { calcSt().m = CALC_ITEMS.map(() => ''); render(); }
 /* ---------- 領料單：一次領多項料件，最後手寫簽名 ---------- */
 function slipSt() { return UI.slip || (UI.slip = { lines: [], date: '', loc: '', note: '', sig: '', q: '' }); }
 function slipEligible(m) { return stockOf(m.物料ID).total > 1e-9; }
@@ -2008,7 +2109,7 @@ function locStockOf(mid) {
     if (t.類型 === '區域分配') return;
     const k = String(t.存放位置 || '').trim(), q = num(t.數量);
     if (t.類型 === '移倉') { r[k] = (r[k] || 0) - q; const d = String(t.目的位置 || '').trim(); r[d] = (r[d] || 0) + q; return; }
-    r[k] = (r[k] || 0) + (t.類型 === '領出' || t.類型 === '盤虧' ? -q : q);
+    r[k] = (r[k] || 0) + (t.類型 === '領出' || t.類型 === '盤虧' || t.類型 === '退貨' ? -q : q);
   });
   return r;
 }
@@ -2082,12 +2183,11 @@ function issChange() {
   const m = IX.mat[$('#issMat').value], box = $('#issBody');
   if (!m) { box.innerHTML = ''; return; }
   const locs = list(m.存放位置), wire = isWire(m);
-  const places = uniq((D.txns || []).filter(t => t.類型 === '領出').map(t => t.施工地點));
   const uu = useUnit(m);
   box.innerHTML = matInfo(m) +
     (wire ? '<div class="banner info" style="margin:10px 0 0">線束類：扣料為選填。整卷拉線時填扣料；用現場餘料湊長度時，可只填實際使用量，系統會從現場餘料扣除。</div>' : '') +
     '<div class="grid2"><div><label>施工日期 <span class="muted small" style="font-weight:400">可選過去日期補登</span></label><input type="date" class="inp" id="issDate" value="' + today() + '" max="' + today() + '"></div>' +
-    '<div><label>施工地點</label><input class="inp" id="issPlace" list="issPlaces" placeholder="例：B1 機房、3F 走廊"><datalist id="issPlaces">' + places.map(p => '<option value="' + esc(p) + '">').join('') + '</datalist></div></div>' +
+    '<div><label>施工地點</label>' + placeInput({ id: 'issPlace', ph: '例：B1 機房、3F 走廊', style: '' }) + '</div></div>' +
     qtyBlock('iss', m, true, false) +
     (list(m.分項).length
       ? '<div class="small muted" style="margin-top:4px">' + (wire ? '扣料與實際使用都是選填：整卷扣料但只用一部分 → 兩者都填；只用餘料 → 只填實際使用；整卷用完 → 只填扣料。'
@@ -2171,32 +2271,50 @@ PAGES.record = function () {
   const c = UI.rcC;
   // 有搜尋字時跨全部大類搜尋；否則只顯示選中的大類
   const ms = base.filter(m => q ? matches(m, q) : grp(m) === c);
+  const wcol = !q && c === WCAT;
   let rows = '', cur = null, curT = null;
   ms.forEach(m => {
     const cat = grp(m);
     if (q && cat !== cur) { cur = cat; curT = null; rows += '<tr class="gh"><td colspan="6">' + esc(catLabel(cat)) + '</td></tr>'; }
     if (typeOf(m) !== curT) { curT = typeOf(m); if (curT === '配料' && cat !== SHARED) rows += '<tr class="gs"><td colspan="6">配料（' + esc(cat) + ' 專用）</td></tr>'; }
-    const st = stockOf(m.物料ID), bs = IX.bBy[m.物料ID] || [], open = UI.openR.has(m.物料ID);
+    const st = stockOf(m.物料ID), bs = IX.bBy[m.物料ID] || [], open = UI.openR.has(m.物料ID), wt = isW(m) ? usedWeight(m, builtOf(m.物料ID)) : null;
     const arrived = bs.length || st.inQ;
     const vs = Object.keys(st.v);
     rows += '<tr class="clickable" onclick="toggleSet(UI.openR,\'' + m.物料ID + '\')"><td><span class="caret" style="' + (open ? 'transform:rotate(90deg)' : '') + '">▶</span> <span class="mname ' + (arrived ? 'arrived' : 'notyet') + '">' + esc(m.名稱) + '</span>' +
       (m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') + (arrived ? '' : ' <span class="chip">尚未進場</span>') + ((m.合約項目 || m.工聯單新增 === '是') ? ' ' + contractChip(m) : '') + (list(m.別名).length ? ' <span class="small muted">（' + esc(list(m.別名).join('、')) + '）</span>' : '') + '</td><td>' + esc(m.單位) +
-      '</td><td class="num">' + fmtN(st.inQ) + '</td><td class="num">' + fmtN(st.outQ) + '</td><td class="num"><b>' + fmtN(st.total) + '</b>' + (vs.length ? ' <span class="chip pri">分項 ' + vs.length + '</span>' : '') + '</td><td class="num">' + bs.length + '</td></tr>';
-    if (open) rows += '<tr class="sub"><td colspan="6">' + recordDetail(m) + '</td></tr>';
+      '</td><td class="num">' + fmtN(st.inQ) + '</td><td class="num">' + fmtN(st.outQ) + '</td><td class="num"><b>' + fmtN(st.total) + '</b>' + (vs.length ? ' <span class="chip pri">分項 ' + vs.length + '</span>' : '') + '</td><td class="num">' + bs.length + '</td>' + (wcol ? '<td class="num">' + (wt != null ? '<b>' + fmtN(Math.round(wt * 100) / 100) + ' kg</b>' : '<span class="muted">缺單位重量</span>') + '</td>' : '') + '</tr>';
+    if (open) rows += '<tr class="sub"><td colspan="' + (wcol ? 7 : 6) + '">' + recordDetail(m) + '</td></tr>';
   });
   const btns = '<div class="cats" style="margin-top:12px">' + cats.map(x => {
     const n = base.filter(m => grp(m) === x).length;
     return '<button class="' + (!q && x === c ? 'on' : '') + '" data-c="' + esc(x) + '" onclick="UI.rcC=this.dataset.c;UI.rcQ=\'\';render()">' + esc(catLabel(x)) + ' <span class="cn">' + n + '</span></button>';
   }).join('') + '</div>';
-  return '<div class="card"><div class="row"><h2 style="margin:0">進場與施工紀錄表</h2><span class="sp"></span><span class="muted small">點選大類 → 點選材料展開進場與施工明細</span></div>' + recordTabs() +
+  return '<div class="card"><div class="row"><h2 style="margin:0">進場與施工紀錄表</h2><span class="sp"></span><span class="muted small">點選大類 → 點選材料展開進場與施工明細</span>' + (can('issue') ? '<button class="btn sm" onclick="openAlloc()">＋ 補登</button>' : '') + '</div>' + recordTabs() +
     '<div class="grid2"><input class="inp" placeholder="🔍 搜尋全部大類的材料" value="' + esc(q) + '" id="q_rcQ" oninput="UI.rcQ=this.value;rerenderKeep(this)">' +
     '<label class="chk" style="margin:0"><input type="checkbox"' + (only ? ' checked' : '') + ' onchange="UI.rcOnly=this.checked;render()"> 只看已進場</label></div>' + btns +
     (q ? '<div class="small muted" style="margin:4px 0 8px">搜尋「' + esc(q) + '」：共 ' + ms.length + ' 項（全部大類）　<a href="#" onclick="UI.rcQ=\'\';render();return false">清除搜尋</a></div>'
-       : '<h3 style="margin:6px 0 8px">' + esc(catLabel(c)) + '　<span class="muted small" style="font-weight:400">' + ms.length + ' 項</span></h3>') +
-    (ms.length ? '<div class="tbl"><table><thead><tr><th>材料／規格</th><th>單位</th><th class="num">進場累計</th><th class="num">施工扣料</th><th class="num">剩餘</th><th class="num">進場次數</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+       : '<h3 style="margin:6px 0 8px">' + esc(catLabel(c)) + '　<span class="muted small" style="font-weight:400">' + ms.length + ' 項</span></h3>') + (wcol ? wUsedCard() : '') +
+    (ms.length ? '<div class="tbl"><table><thead><tr><th>材料／規格</th><th>單位</th><th class="num">進場累計</th><th class="num">施工扣料</th><th class="num">剩餘</th><th class="num">進場次數</th>' + (wcol ? '<th class="num">實際使用重量</th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table></div>'
        : '<div class="empty">' + (q ? '找不到符合的材料' : '尚無資料') + '</div>') + '</div>';
 };
+/** 大項目手動設定的合約總重量（kg）；0＝未設定 */
+const catWeight = c => num(((D.catcfg || []).find(r => r.大項目 === c) || {}).合約總重量);
+/** 吊管吊架補登總重量（kg） */
+const wallocs = () => (D.walloc || []).slice().sort((a, b) => String(b.日期 || b.時間).localeCompare(String(a.日期 || a.時間)));
+const wallocSum = () => (D.walloc || []).reduce((a, r) => a + num(r.重量), 0);
+/** 吊管支架：系統扣料換算的實際使用重量（所有吊管支架主材） */
+const wSysUsed = () => (D.materials || []).filter(m => isW(m)).reduce((a, m) => a + (usedWeight(m, builtOf(m.物料ID)) || 0), 0);
 /** 各區域（工地／施工地點）的各項材料已使用總量 */
+function raRowToggle(rk) { UI.raOpenR = UI.raOpenR || new Set(); UI.raOpenR.has(rk) ? UI.raOpenR.delete(rk) : UI.raOpenR.add(rk); render(); }
+/** 區域用量：某區域某材料的施工紀錄清單 */
+function raTxnList(r, m) {
+  const ts = (r.txns || []).slice().sort(byTimeDesc), uu = m ? useUnit(m) : '';
+  if (!ts.length) return '<div class="muted small">沒有明細</div>';
+  return '<div class="tbl"><table><thead><tr><th>時間</th><th>類型</th><th class="num">扣料</th><th class="num">實際使用</th><th>人員</th><th>施工單位／人員</th><th>單號</th></tr></thead><tbody>' + ts.map(t => {
+    const us = useRegOf(t.異動ID).filter(u => !String(t.施工地點 || '').trim() || u.施工地點 === t.施工地點);
+    return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td><span class="chip ' + (t.類型 === '區域分配' ? 'pri' : 'warn') + '">' + (t.類型 === '區域分配' ? '期初補登' : '領出') + '</span></td><td class="num">' + (num(t.數量) > 0 ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') : '<span class="muted">未扣料</span>') + '</td><td class="num">' + fmtN(usedOf(t, m)) + ' ' + esc(uu) + '</td><td class="small">' + esc(t.人員) + '</td><td class="small">' +
+      esc(us.map(u => [u.施工單位, u.施工人員 ? '（' + u.施工人員 + '）' : ''].join('')).join('、')) + '</td><td class="small muted">' + esc(t.領料單號 || '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+}
 function recordArea() {
   const site = UI.raSite || '', q = (UI.raQ || '').trim().toLowerCase(), f = UI.raF || '', t2 = UI.raT || '', by = UI.raBy || 'area';
   const outs = expandSlipTxns(D.txns || []).filter(t => (t.類型 === '領出' || t.類型 === '區域分配') && (!site || t.工地 === site) &&
@@ -2207,8 +2325,8 @@ function recordArea() {
   outs.forEach(t => {
     const key = (t.工地 || '（未填工地）') + '｜' + (t.施工地點 || '（未填施工地點）');
     const a = areas[key] || (areas[key] = { site: t.工地 || '（未填工地）', place: t.施工地點 || '（未填施工地點）', mats: {}, n: 0, last: '' });
-    const r = a.mats[t.物料ID] || (a.mats[t.物料ID] = { id: t.物料ID, name: t.物料名稱, qty: 0, used: 0, v: {}, n: 0 });
-    r.qty += num(t.數量); r.used += usedOf(t, IX.mat[t.物料ID]); r.n++;
+    const r = a.mats[t.物料ID] || (a.mats[t.物料ID] = { id: t.物料ID, name: t.物料名稱, qty: 0, used: 0, v: {}, n: 0, txns: [] });
+    r.txns.push(t); r.qty += num(t.數量); r.used += usedOf(t, IX.mat[t.物料ID]); r.n++;
     const uvv = usedVOf(t, IX.mat[t.物料ID]); if (uvv) { r.uv = r.uv || {}; Object.keys(uvv).forEach(k => r.uv[k] = (r.uv[k] || 0) + uvv[k]); } a.n++; if (t.時間 > a.last) a.last = t.時間;
     const o = pj(t.分項明細); if (o) Object.keys(o).forEach(k => r.v[k] = (r.v[k] || 0) + num(o[k]));
   });
@@ -2225,20 +2343,27 @@ function recordArea() {
     if (!Object.keys(a.mats).length) delete areas[k];
     else if (a.place === '（未填施工地點）') a.place = '（未記施工地點，尚未分配）';
   });
+  // 吊管吊架補登總重量：依施工地點併入各區域
+  wallocs().filter(r => (!site || r.工地 === site) && (!f || String(r.日期 || r.時間).slice(0, 10) >= f) && (!t2 || String(r.日期 || r.時間).slice(0, 10) <= t2) &&
+    (!q || hit((r.工地 || '') + ' ' + (r.施工地點 || '') + ' 吊管吊架 補登 ' + (r.備註 || ''), q))).forEach(r => {
+    const pl = (r.施工地點 || '').trim() || '（未指定施工地點，補登總重量）', key = (r.工地 || '（未填工地）') + '｜' + pl;
+    const a = areas[key] || (areas[key] = { site: r.工地 || '（未填工地）', place: pl, mats: {}, n: 0, last: '' });
+    (a.wal = a.wal || []).push(r);
+  });
   const cats = catsOrdered();
   const sortRows = rs => rs.sort((x, y) => { const a = IX.mat[x.id], b = IX.mat[y.id];
     return (a && b) ? (cats.indexOf(grp(a)) - cats.indexOf(grp(b)) || (typeOf(a) === '配料') - (typeOf(b) === '配料') || a.名稱.localeCompare(b.名稱, 'zh-Hant')) : 0; });
   const wOf = r => usedWeight(IX.mat[r.id], r.used);
-  const rowHtml = (r, extra) => {
-    const m = IX.mat[r.id], w = wOf(r), uu = useUnit(m), left = r.qty * useFactor(m) - r.used;
-    return '<tr>' + (extra || '') + '<td><b>' + esc(m ? m.名稱 : r.name) + '</b>' + (m && m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') +
+  const rowHtml = (r, extra, rk) => {
+    const m = IX.mat[r.id], w = wOf(r), uu = useUnit(m), left = r.qty * useFactor(m) - r.used, ok = rk && UI.raOpenR && UI.raOpenR.has(rk);
+    return '<tr' + (rk ? ' class="clickable" data-rk="' + esc(rk) + '" onclick="raRowToggle(this.dataset.rk)"' : '') + '>' + (extra || '') + '<td>' + (rk ? '<span class="caret" style="' + (ok ? 'transform:rotate(90deg)' : '') + '">▶</span> ' : '') + '<b>' + esc(m ? m.名稱 : r.name) + '</b>' + (m && m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') +
       (m ? '<br><span class="muted small">' + esc(catLabel(grp(m))) + (typeOf(m) === '配料' ? '・配料' : '') + '</span>' : '') + '</td>' +
       '<td class="num">' + (r.qty > 0 ? '<b>' + fmtN(r.qty) + '</b> ' + esc(m ? m.單位 : '') : '<span class="muted">未扣料</span>') + (Object.keys(r.v).length ? '<br>' + Object.keys(r.v).map(k => '<span class="chip pri">' + esc(k) + ' ' + fmtN(r.v[k]) + '</span>').join('') : '') + '</td>' +
       '<td class="num"><b>' + fmtN(r.used) + '</b> ' + esc(uu) + (r.uv ? '<br>' + Object.keys(r.uv).map(k => '<span class="chip">' + esc(k) + ' ' + fmtN(r.uv[k]) + esc(uu) + '</span>').join('') : '') + '</td>' +
       '<td class="num">' + (Math.abs(left) > 1e-9 ? (left > 0 ? '<span style="color:var(--warn)">' + fmtN(left) + ' ' + esc(uu) + '</span>' : '<span style="color:var(--pri)">用餘料 ' + fmtN(-left) + ' ' + esc(uu) + '</span>') +
         (r.uv ? '<br>' + Object.keys(r.uv).map(k => { const lv = num(r.v[k]) * useFactor(m) - r.uv[k]; return lv > 1e-9 ? '<span class="chip warn">' + esc(k) + ' 餘 ' + fmtN(lv) + esc(uu) + '</span>' : lv < -1e-9 ? '<span class="chip pri">' + esc(k) + ' 用餘料 ' + fmtN(-lv) + esc(uu) + '</span>' : ''; }).join('') : '')
         : '<span class="muted">—</span>') + '</td>' +
-      '<td class="num">' + (w != null ? fmtN(w) + ' kg' : '<span class="muted">—</span>') + '</td><td class="num small muted">' + r.n + '</td></tr>';
+      '<td class="num">' + (w != null ? fmtN(w) + ' kg' : '<span class="muted">—</span>') + '</td><td class="num small muted">' + r.n + '</td></tr>' + (ok ? '<tr class="sub"><td colspan="6">' + raTxnList(r, m) + '</td></tr>' : '');
   };
   const keys = Object.keys(areas).sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }));
   let body = '';
@@ -2246,14 +2371,16 @@ function recordArea() {
     let curSite = null; const hasSite = keys.some(k => areas[k].site !== '（未填工地）');
     keys.forEach(k => {
       const a = areas[k], rows = sortRows(Object.values(a.mats)), open = !UI.raClosed || !UI.raClosed.has(k);
-      const tw = rows.reduce((s2, r) => s2 + (wOf(r) || 0), 0);
-      const wr = rows.filter(r => IX.mat[r.id] && isW(IX.mat[r.id])), wtw = wr.reduce((s2, r) => s2 + (wOf(r) || 0), 0), wmiss = wr.filter(r => wOf(r) == null).length;
+      const wal = a.wal || [], ws = wal.reduce((s2, r) => s2 + num(r.重量), 0);
+      const tw = rows.reduce((s2, r) => s2 + (wOf(r) || 0), 0) + ws;
+      const wr = rows.filter(r => IX.mat[r.id] && isW(IX.mat[r.id])), wtw = wr.reduce((s2, r) => s2 + (wOf(r) || 0), 0) + ws, wmiss = wr.filter(r => wOf(r) == null).length;
       if (hasSite && a.site !== curSite) { curSite = a.site; body += '<div class="catttl">工地：' + esc(a.site) + '</div>'; }
       body += '<div class="fold' + (open ? ' open' : '') + '"><div class="hd" data-k="' + esc(k) + '" onclick="raToggle(this.dataset.k)"><span class="caret">▶</span><b>' + esc(a.place) + '</b>' +
-        '<span class="muted small">' + rows.length + ' 項材料・' + a.n + ' 筆領用</span><span class="sp"></span>' + (wr.length ? '<span class="chip pri">吊管支架總重 ' + fmtN(wtw) + ' kg</span> ' : '') + (tw ? '<span class="chip">' + fmtN(tw) + ' kg</span>' : '') + '</div>' +
+        '<span class="muted small">' + rows.length + ' 項材料・' + a.n + ' 筆領用' + (wal.length ? '・補登總重量 ' + wal.length + ' 筆' : '') + '</span><span class="sp"></span>' + (wr.length || wal.length ? '<span class="chip pri">吊管支架總重 ' + fmtN(wtw) + ' kg</span> ' : '') + (tw ? '<span class="chip">' + fmtN(tw) + ' kg</span>' : '') + '</div>' +
         (open ? '<div class="bd tbl"><table><thead><tr><th>材料</th><th class="num">扣料數量</th><th class="num">實際使用量</th><th class="num">餘料增減</th><th class="num">使用重量</th><th class="num">筆數</th></tr></thead><tbody>' +
-          rows.map(r => rowHtml(r)).join('') +
-          (wr.length ? '<tr class="gh"><td colspan="4"><b>吊管支架合計</b>（' + wr.length + ' 項料件換算總重' + (wmiss ? '，<span style="color:var(--bad)">' + wmiss + ' 項缺單位重量未計入</span>' : '') + '）</td><td class="num"><b>' + fmtN(wtw) + ' kg</b></td><td></td></tr>' : '') + '</tbody></table></div>' : '') + '</div>';
+          rows.map(r => rowHtml(r, '', k + '§' + r.id)).join('') +
+          wal.map(r => '<tr><td colspan="4"><b>🔩 吊管吊架補登總重量</b> <span class="muted small">' + esc(String(r.日期 || r.時間).slice(0, 10)) + (r.備註 ? '・' + esc(r.備註) : '') + '</span></td><td class="num">' + fmtN(r.重量) + ' kg</td><td></td></tr>').join('') +
+          (wr.length || wal.length ? '<tr class="gh"><td colspan="4"><b>吊管支架合計</b>（' + wr.length + ' 項料件換算總重' + (wal.length ? '＋補登總重量' : '') + (wmiss ? '，<span style="color:var(--bad)">' + wmiss + ' 項缺單位重量未計入</span>' : '') + '）</td><td class="num"><b>' + fmtN(wtw) + ' kg</b></td><td></td></tr>' : '') + '</tbody></table></div>' : '') + '</div>';
     });
   } else {
     // 依材料：各材料在各區域的使用量
@@ -2263,14 +2390,16 @@ function recordArea() {
       x.qty += r.qty; x.used += r.used; if (r.uv) { x.uv = x.uv || {}; Object.keys(r.uv).forEach(c => x.uv[c] = (x.uv[c] || 0) + r.uv[c]); } x.n += r.n; Object.keys(r.v).forEach(c => x.v[c] = (x.v[c] || 0) + r.v[c]);
       x.areas.push(Object.assign({ site: areas[k].site, place: areas[k].place }, r));
     }));
+    const walFiltSum = keys.reduce((x, k) => x + (areas[k].wal || []).reduce((y, r) => y + num(r.重量), 0), 0);
     body = '<div class="tbl"><table><thead><tr><th>材料／區域</th><th class="num">扣料數量</th><th class="num">實際使用量</th><th class="num">餘料增減</th><th class="num">使用重量</th><th class="num">筆數</th></tr></thead><tbody>' +
+      (walFiltSum > 0 ? '<tr class="gh"><td colspan="4"><b>🔩 吊管吊架補登總重量</b> <span class="muted small">（過往無法區分料件）</span></td><td class="num"><b>' + fmtN(walFiltSum) + ' kg</b></td><td></td></tr>' : '') +
       sortRows(Object.values(byMat)).map(x => rowHtml(x).replace('<tr>', '<tr class="gh">') +
         x.areas.map(r => rowHtml(r).replace(/<td><b>[\s\S]*?<\/td>/, '<td style="padding-left:22px">' + esc(r.site) + '　' + esc(r.place) + '</td>')).join('')).join('') +
       '</tbody></table></div>';
   }
   const sites = uniq((D.txns || []).filter(t => t.類型 === '領出' || t.類型 === '區域分配').map(t => t.工地).filter(Boolean));
   return '<div class="card"><div class="row"><h2 style="margin:0">進場與施工紀錄表</h2><span class="sp"></span>' +
-    (can('issue') ? '<button class="btn sm" onclick="openAlloc()">＋ 補登期初區域用量</button>' : '<span class="muted small">依「領出／施工」紀錄的施工地點彙總</span>') + '</div>' + recordTabs() +
+    (can('issue') ? '<button class="btn sm" onclick="openAlloc()">＋ 補登</button>' : '<span class="muted small">依「領出／施工」紀錄的施工地點彙總</span>') + '</div>' + recordTabs() +
     '<div class="' + (sites.length ? 'grid3' : 'grid2') + '">' + (sites.length ? '<select class="inp" onchange="UI.raSite=this.value;render()"><option value="">全部工地</option>' + sites.map(x => '<option' + (x === site ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' : '') +
     '<input class="inp" placeholder="🔍 區域或材料" value="' + esc(UI.raQ || '') + '" id="q_raQ" oninput="UI.raQ=this.value;rerenderKeep(this)">' +
     '<div class="tabs" style="margin:0">' + [['area', '依區域'], ['mat', '依材料']].map(x => '<button class="' + (by === x[0] ? 'on' : '') + '" onclick="UI.raBy=\'' + x[0] + '\';render()">' + x[1] + '</button>').join('') + '</div></div>' +
@@ -2296,6 +2425,12 @@ function unplacedOf(mid) { return allocInfo(mid, AL && AL.upTo).avail; }
 function lastSunday() { const d = new Date(); d.setDate(d.getDate() - (d.getDay() || 7)); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 let AL = null;
 function openAlloc() {
+  openModal('<h2>補登</h2><p class="muted small">請選擇補登的類別</p>' +
+    '<button class="btn" style="display:block;width:100%;text-align:left;margin-bottom:8px;padding:12px" onclick="openWAlloc()"><b>🔩 吊管吊架（鐵材件）整個大項目總重量</b><br><span class="small muted">過往已無法區分各料件，只知道全部加總的總重量，直接補登 kg</span></button>' +
+    '<button class="btn" style="display:block;width:100%;text-align:left;padding:12px" onclick="openAllocMat()"><b>📦 期初區域用量（各材料）</b><br><span class="small muted">初期沒記施工地點的用量，依「施工地點 × 材料總量」補登</span></button>' +
+    '<div class="row end" style="margin-top:12px"><button class="btn" onclick="closeModal()">取消</button></div>');
+}
+function openAllocMat() {
   AL = null;
   const mats = matsSorted(m => unplacedOf(m.物料ID) > 1e-9);
   if (!mats.length) return ask('沒有需要補登的用量', { msg: '目前所有領出紀錄都有施工地點，或已全部分配完畢。' });
@@ -2378,11 +2513,41 @@ async function alSave() {
   try { await run('allocate', { date: $('#alDate').value, site: selVal('alSite'), rows: rows }); closeModal(); toast('已補登 ' + rows.length + ' 列期初區域用量'); } catch (e) {}
 }
 function raToggle(k) { UI.raClosed = UI.raClosed || new Set(); UI.raClosed.has(k) ? UI.raClosed.delete(k) : UI.raClosed.add(k); render(); }
+/* ---------- 吊管吊架總重量補登 ---------- */
+function openWAlloc() {
+  const sites = uniq((D.txns || []).filter(t => t.類型 === '領出' || t.類型 === '區域分配').map(t => t.工地).filter(Boolean).concat((D.walloc || []).map(r => r.工地).filter(Boolean)));
+  openModal('<h2>🔩 補登吊管吊架總重量</h2><p class="muted small">過往紀錄已無法區分各料件用量，只知道全部加總的總重量，直接補登 kg。會計入「吊管支架」的實際使用重量與施工進度，<b>不會扣庫存</b>。</p>' +
+    (sites.length ? '<label>工地（選填）</label>' + selNew('waSite', sites, '', '— 不指定 —') : '') +
+    '<label>施工地點（選填，例：B1 機房；不確定可留空）</label>' + placeInput({ id: 'waPlace', ph: '例：B1 機房', style: 'display:flex' }) +
+    '<div class="grid2"><div><label>總重量（kg）</label><input class="inp" id="waW" type="number" step="any" min="0" inputmode="decimal" style="text-align:right"></div><div><label>截至／施工日期</label><input type="date" class="inp" id="waDate" value="' + today() + '" max="' + today() + '"></div></div>' +
+    '<label>備註（選填，例：2025 年 3 月前舊紀錄合計）</label><input class="inp" id="waNote">' +
+    '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="waBtn" onclick="waSave()">儲存補登</button></div>');
+  setTimeout(() => { const x = $('#waW'); if (x) x.focus(); }, 30);
+}
+async function waSave() {
+  const w = num($('#waW').value); if (!(w > 0)) return toast('請填總重量（kg）', 'err');
+  const pl = { weight: w, place: $('#waPlace').value.trim(), site: $('#waSite') ? selVal('waSite') : '', date: $('#waDate').value, note: $('#waNote').value };
+  $('#waBtn').disabled = true;
+  try { await run('addWAlloc', pl); closeModal(); toast('已補登吊管吊架總重量 ' + fmtN(w) + ' kg'); render(); } catch (e) { if ($('#waBtn')) $('#waBtn').disabled = false; }
+}
+async function waDel(id) {
+  if (!(await ask('刪除這筆補登？', { msg: '刪除後，吊管支架的實際使用重量與施工進度會跟著減少。', ok: '刪除', danger: true }))) return;
+  try { await run('delWAlloc', { id: id }); toast('已刪除'); render(); } catch (e) { }
+}
+/** 吊管支架大類上方：實際使用重量彙總（系統扣料換算＋補登總重量） */
+function wUsedCard() {
+  const sys = wSysUsed(), al = wallocSum(), rs = wallocs();
+  return '<div class="info" style="margin:10px 0;background:#eef6ff"><div class="row" style="justify-content:space-between;flex-wrap:wrap"><b>吊管支架 實際使用重量</b><b style="font-size:20px">' + fmtN(Math.round((sys + al) * 100) / 100) + ' kg</b></div>' +
+    (can('issue') ? '<div style="margin:6px 0"><button class="btn sm pri" onclick="openWAlloc()">＋ 輸入吊管吊架整個大項目總重量</button></div>' : '') + '<div class="small muted">系統扣料換算 ' + fmtN(Math.round(sys * 100) / 100) + ' kg ＋ 補登總重量 ' + fmtN(Math.round(al * 100) / 100) + ' kg（' + rs.length + ' 筆）</div>' +
+    (rs.length ? '<details style="margin-top:6px"><summary class="small" style="cursor:pointer">補登總重量明細</summary>' + rs.map(r => '<div class="row small" style="gap:8px;border-top:1px solid #dfe6f0;padding:5px 0"><span>' + esc(String(r.日期 || r.時間).slice(0, 10)) + '</span><span>' + esc([r.工地, r.施工地點].filter(Boolean).join('｜') || '（未指定地點）') + '</span><b>' + fmtN(r.重量) + ' kg</b><span class="muted">' + esc(r.備註 || '') + '</span><span class="sp"></span>' + (can('issue') ? '<button class="btn sm bad" onclick="waDel(\'' + r.紀錄ID + '\')">刪除</button>' : '') + '</div>').join('') + '</details>' : '') + '</div>';
+}
 /** 依日期由新到舊排序（補登的舊日期也會排到正確位置） */
 const byTimeDesc = (a, b) => String(b.時間 || '').localeCompare(String(a.時間 || ''));
 function recordDetail(m) {
   const st = stockOf(m.物料ID), bs = (IX.bBy[m.物料ID] || []).slice().sort((a, b) => (b.進場日期 + b.建立時間).localeCompare(a.進場日期 + a.建立時間));
-  const outs = (IX.tBy[m.物料ID] || []).filter(t => t.類型 === '領出').slice().sort(byTimeDesc);
+  const outsAll = expandSlipTxns((IX.tBy[m.物料ID] || []).filter(t => t.類型 === '領出')).sort(byTimeDesc);
+  const rdP = (UI.rdP || (UI.rdP = {}))[m.物料ID] || '', rdPlaces = uniq(outsAll.map(t => String(t.施工地點 || '').trim()).filter(Boolean));
+  const outs = rdP ? outsAll.filter(t => (String(t.施工地點 || '').trim() || '（未記）') === rdP) : outsAll;
   const allocs = (IX.tBy[m.物料ID] || []).filter(t => t.類型 === '區域分配').slice().sort(byTimeDesc);
   const init = (IX.tBy[m.物料ID] || []).filter(t => t.類型 === '期初');
   const vs = Object.keys(st.v);
@@ -2398,7 +2563,10 @@ function recordDetail(m) {
       return '<tr><td>' + esc(b.進場日期) + '</td><td class="num">' + fmtN(b.數量) + '</td><td class="small">' + esc(vText(pj(b.分項明細))) + '</td><td>' + esc(b.存放位置) + '</td><td>' + esc(b.人員) + '</td><td>' + trk + '</td></tr>';
   }
   const uu = useUnit(m);
-  h += '<h3>施工紀錄</h3>' + (outs.length ? '<div class="tbl"><table><thead><tr><th>時間</th><th class="num">扣料</th><th>分項</th><th class="num">實際使用</th><th class="num">現場餘料</th><th>工地</th><th>施工地點</th><th>人員</th></tr></thead><tbody>' +
+  const rdSum = outs.reduce((a, t) => a + num(t.數量), 0), rdUsed = outs.reduce((a, t) => a + usedOf(t, m), 0);
+  h += '<h3>施工紀錄</h3>' + (rdPlaces.length ? '<div class="row" style="margin:0 0 6px"><span class="small muted">只看施工地點</span><select class="inp" style="width:auto;min-width:150px" onclick="event.stopPropagation()" onchange="UI.rdP[\'' + m.物料ID + '\']=this.value;render()"><option value="">全部地點（' + outsAll.length + ' 筆）</option>' +
+    rdPlaces.concat(outsAll.some(t => !String(t.施工地點 || '').trim()) ? ['（未記）'] : []).map(x => '<option' + (x === rdP ? ' selected' : '') + ' value="' + esc(x) + '">' + esc(x) + '</option>').join('') + '</select>' +
+    (rdP ? '<span class="small">共 ' + outs.length + ' 筆・扣料 <b>' + fmtN(rdSum) + '</b> ' + esc(m.單位) + '・實際使用 <b>' + fmtN(rdUsed) + '</b> ' + esc(useUnit(m)) + '</span>' : '') + '</div>' : '') + (outs.length ? '<div class="tbl"><table><thead><tr><th>時間</th><th class="num">扣料</th><th>分項</th><th class="num">實際使用</th><th class="num">現場餘料</th><th>工地</th><th>施工地點</th><th>人員</th></tr></thead><tbody>' +
     outs.map(t => { const u = usedOf(t, m), left = num(t.數量) * useFactor(m) - u;
       return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td class="num">' + (num(t.數量) > 0 ? fmtN(t.數量) + ' ' + esc(m.單位) : '<span class="muted">未扣料</span>') + '</td><td class="small">' + esc(vUseText(t, m)) + '</td>' +
         '<td class="num">' + fmtN(u) + ' ' + esc(uu) + (num(t.實際用量) > 0 ? '' : '<br><span class="muted small">全數使用</span>') + '</td><td class="num">' + (left > 1e-9 ? '<span style="color:var(--warn)">' + fmtN(left) + ' ' + esc(uu) + '</span>' : left < -1e-9 ? '<span style="color:var(--pri)">用餘料 ' + fmtN(-left) + ' ' + esc(uu) + '</span>' : '—') + '</td>' +
@@ -2412,26 +2580,45 @@ function toggleSet(set, id) { set.has(id) ? set.delete(id) : set.add(id); render
 
 /* ---------- 異動紀錄 ---------- */
 PAGES.log = function () {
-  const q = (UI.lgQ || '').toLowerCase(), tp = UI.logType, f = UI.lgF || '', t2 = UI.lgT || '';
-  const all = (D.txns || []).slice().sort(byTimeDesc).filter(t => (tp === '全部' || t.類型 === tp || (tp === '盤點' && (t.類型 === '盤盈' || t.類型 === '盤虧'))) &&
-    (!q || hit(t.物料名稱 + ' ' + t.人員 + ' ' + t.工地 + ' ' + t.施工地點 + ' ' + t.備註, q)) &&
+  const q = (UI.lgQ || '').toLowerCase(), tp = UI.logType, f = UI.lgF || '', t2 = UI.lgT || '', wk = UI.lgW || '';
+  const usTxt = t => useRegOf(t.異動ID).map(u => [u.施工單位, u.施工人員, u.施工地點].join(' ')).join(' ');
+  const workers = uniq([].concat((D.units || []).map(u => list(u.施工人員)).flat(), (D.usages || []).map(u => list(u.施工人員)).flat(), (D.txns || []).map(t => t.人員))).filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+  const byW = t => !wk || t.人員 === wk || useRegOf(t.異動ID).some(u => list(u.施工人員).indexOf(wk) >= 0);
+  const all = (D.txns || []).slice().sort(byTimeDesc).filter(t => (tp === '全部' || t.類型 === tp || (tp === '盤點' && (t.類型 === '盤盈' || t.類型 === '盤虧'))) && byW(t) &&
+    (!q || hit(t.物料名稱 + ' ' + t.人員 + ' ' + t.工地 + ' ' + t.施工地點 + ' ' + t.備註 + ' ' + usTxt(t), q)) &&
     (!f || t.時間.slice(0, 10) >= f) && (!t2 || t.時間.slice(0, 10) <= t2));
   const rows = all.slice(0, 500).map(t => {
     const m = IX.mat[t.物料ID];
-    return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td><span class="chip ' + (t.類型 === '領出' || t.類型 === '盤虧' ? 'warn' : t.類型 === '區域分配' || t.類型 === '移倉' || t.類型 === '盤盈' ? 'pri' : 'ok') + '">' + esc(t.類型 === '區域分配' ? '期初區域用量' : t.類型) + '</span></td><td>' + esc(m ? label(m) : t.物料名稱) +
-      '</td><td class="num">' + (t.類型 === '移倉' ? '⇄ ' + fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') + '<br><span class="small muted">不影響總庫存</span>' : t.類型 === '區域分配' ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') + '<br><span class="small muted">不影響庫存</span>' : t.類型 === '領出' && !(num(t.數量) > 0) ? '<span class="muted">未扣料</span>' : (t.類型 === '領出' || t.類型 === '盤虧' ? '−' : '+') + fmtN(t.數量) + ' ' + esc(m ? m.單位 : '')) + (t.分項明細 ? '<br><span class="small muted">' + esc(vText(pj(t.分項明細))) + '</span>' : '') +
+    return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td><span class="chip ' + (t.類型 === '領出' || t.類型 === '盤虧' || t.類型 === '退貨' ? 'warn' : t.類型 === '區域分配' || t.類型 === '移倉' || t.類型 === '盤盈' ? 'pri' : 'ok') + '">' + esc(t.類型 === '區域分配' ? '期初區域用量' : t.類型) + '</span></td><td>' + esc(m ? label(m) : t.物料名稱) +
+      '</td><td class="num">' + (t.類型 === '移倉' ? '⇄ ' + fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') + '<br><span class="small muted">不影響總庫存</span>' : t.類型 === '區域分配' ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') + '<br><span class="small muted">不影響庫存</span>' : t.類型 === '領出' && !(num(t.數量) > 0) ? '<span class="muted">未扣料</span>' : (t.類型 === '領出' || t.類型 === '盤虧' || t.類型 === '退貨' ? '−' : '+') + fmtN(t.數量) + ' ' + esc(m ? m.單位 : '')) + (t.分項明細 ? '<br><span class="small muted">' + esc(vText(pj(t.分項明細))) + '</span>' : '') +
       (num(t.實際用量) > 0 ? '<br><span class="small muted">實際使用 ' + fmtN(t.實際用量) + ' ' + esc(useUnit(m)) + (pj(t.實際用量明細) ? '（' + esc(vText(pj(t.實際用量明細))) + '）' : '') + '</span>' : '') +
-      '</td><td class="small">' + esc(t.人員) + '</td><td class="small">' + (t.類型 === '移倉' ? esc(t.存放位置 || '未指定位置') + ' → <b>' + esc(t.目的位置) + '</b>' : esc([t.存放位置, t.工地, t.施工地點].filter(Boolean).join('／'))) + '</td><td class="small muted">' + esc(t.備註) + '</td>' +
+      '</td><td class="small">' + esc(t.人員) + '</td><td class="small">' + (t.類型 === '移倉' ? esc(t.存放位置 || '未指定位置') + ' → <b>' + esc(t.目的位置) + '</b>' : esc([t.存放位置, t.工地, t.施工地點].filter(Boolean).join('／'))) +
+      useRegOf(t.異動ID).map(u => '<div class="small muted" style="margin-top:2px">🛠 ' + esc([u.施工單位, u.施工人員 ? '（' + u.施工人員 + '）' : ''].join('')) + ' @ ' + esc(u.施工地點) + ' ' + fmtN(u.數量) + ' ' + esc(m ? m.單位 : '') + '</div>').join('') + '</td><td class="small muted">' + esc(t.備註) + '</td>' +
       (isAdmin() ? '<td><button class="btn sm bad" onclick="delTxn(\'' + t.異動ID + '\')">刪除</button></td>' : '') + '</tr>';
   }).join('');
-  return '<div class="card"><h2>異動紀錄</h2><div class="grid2"><div class="tabs" style="margin:0">' + ['全部', '入庫', '領出', '移倉', '盤點', '期初', '區域分配'].map(x =>
+  return '<div class="card"><h2>異動紀錄</h2><div class="grid2"><div class="tabs" style="margin:0">' + ['全部', '入庫', '領出', '退貨', '移倉', '盤點', '期初', '區域分配'].map(x =>
       '<button class="' + (x === tp ? 'on' : '') + '" onclick="UI.logType=\'' + x + '\';render()">' + x + '</button>').join('') + '</div>' +
     '<input class="inp" placeholder="🔍 物料、人員、工地、備註" value="' + esc(UI.lgQ || '') + '" id="q_lgQ" oninput="UI.lgQ=this.value;rerenderKeep(this)"></div>' +
+    '<div class="row" style="margin-top:8px"><span class="small muted">施工人員</span><select class="inp" style="width:auto;min-width:140px" onchange="UI.lgW=this.value;render()"><option value="">全部人員</option>' + workers.map(x => '<option' + (x === wk ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' + (wk ? '<a href="#" class="small" onclick="UI.lgW=\'\';render();return false">清除</a>' : '') + '</div>' +
+    (wk ? logWorkerSum(all, wk) : '') +
     '<div class="row" style="margin-top:8px"><span class="small muted">日期</span><input type="date" class="inp" style="width:auto" value="' + esc(f) + '" onchange="UI.lgF=this.value;render()"><span>～</span>' +
     '<input type="date" class="inp" style="width:auto" value="' + esc(t2) + '" onchange="UI.lgT=this.value;render()"><span class="sp"></span><span class="small muted">' + all.length + ' 筆' + (all.length > 500 ? '（顯示最新 500 筆）' : '') + '</span></div>' +
     '<div class="tbl" style="margin-top:10px"><table><thead><tr><th>時間</th><th>類型</th><th>物料</th><th class="num">數量</th><th>人員</th><th>位置／工地／施工地點</th><th>備註</th>' + (isAdmin() ? '<th></th>' : '') + '</tr></thead><tbody>' +
     (rows || '<tr><td colspan="8" class="empty">沒有紀錄</td></tr>') + '</tbody></table></div></div>';
 };
+/** 異動紀錄：選了施工人員後的施工狀況彙總（依領出紀錄與施工地點登記） */
+function logWorkerSum(rows, wk) {
+  const outs = rows.filter(t => t.類型 === '領出'), places = {}, mats = {};
+  outs.forEach(t => { const m = IX.mat[t.物料ID], us = useRegOf(t.異動ID).filter(u => list(u.施工人員).indexOf(wk) >= 0);
+    if (us.length) us.forEach(u => { places[u.施工地點] = (places[u.施工地點] || 0) + 1; });
+    else if (String(t.施工地點 || '').trim() && t.人員 === wk) places[t.施工地點] = (places[t.施工地點] || 0) + 1;
+    const k = m ? label(m) : t.物料名稱, q = us.length ? us.reduce((a, u) => a + num(u.數量), 0) : (t.人員 === wk ? num(t.數量) : 0);
+    if (q > 0) { const x = mats[k] || (mats[k] = { q: 0, u: m ? m.單位 : '' }); x.q += q; } });
+  const w = Object.keys(places), ms = Object.keys(mats);
+  return '<div class="info" style="margin-top:8px"><b>' + esc(wk) + '</b> 的施工狀況：領出／施工紀錄 <b>' + outs.length + '</b> 筆' +
+    (w.length ? '；施工地點 ' + w.map(x => '<span class="chip pri">' + esc(x) + ' ' + places[x] + '</span>').join('') : '') +
+    (ms.length ? '<div class="small muted" style="margin-top:4px">用料：' + ms.map(k => esc(k) + ' ' + fmtN(mats[k].q) + esc(mats[k].u)).join('、') + '</div>' : '') + '</div>';
+}
 async function delTxn(id) {
   const t = (D.txns || []).find(x => x.異動ID === id);
   const ok = await ask('刪除這筆紀錄？', { msg: t.類型 === '入庫' ? '這是進場紀錄，會一併刪除該批的進場批次與自檢文件追蹤。' : '刪除後庫存會重新計算。', danger: true, ok: '刪除' });
@@ -2666,7 +2853,7 @@ function foldPage(mode) {
   let mats = trackedMats().filter(m => matches(m, q));
   const passBatch = b => {
     if (!rv) return !UI.onlyMissing || (IX.dBy[b.批次ID] || []).some(MISSING);
-    return UI.rvFilter === '全部' || stageOf(b) === UI.rvFilter;
+    return UI.rvFilter === '全部' ? stageOf(b) !== '已完成' : stageOf(b) === UI.rvFilter;   // 全部：已完成的批次不再列出（點「已完成」可查看）
   };
   if (rv || UI.onlyMissing) mats = mats.filter(m => batchesTracked(m.物料ID).some(passBatch));
   const catKey = rv ? 'rcat' : 'cat';
