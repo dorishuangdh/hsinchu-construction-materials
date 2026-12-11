@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-11.7';   // 前端版本
+const APP_VER = '2026-12-11.8';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -2375,7 +2375,7 @@ function recordArea() {
     let curSite = null; const hasSite = keys.some(k => areas[k].site !== '（未填工地）'); UI.raKeys = keys;
     if (keys.length) body += '<div class="row end" style="margin-bottom:6px"><button class="btn sm" onclick="UI.raOpen=new Set(UI.raKeys);render()">全部展開</button><button class="btn sm" onclick="UI.raOpen=new Set();render()">全部收合</button></div>';
     keys.forEach((k, ki) => {
-      const a = areas[k], rows = sortRows(Object.values(a.mats)), open = !!(UI.raOpen && UI.raOpen.has(k)), pc = RA_COLORS[ki % RA_COLORS.length];
+      const a = areas[k], rows = sortRows(Object.values(a.mats)), open = !!(UI.raOpen && UI.raOpen.has(k)), pc = /^（未(記|指定|填)/.test(a.place) ? RA_BLUE : RA_GREEN;   // 未指定施工地點＝藍色，其他地點＝綠色
       const wal = a.wal || [], ws = wal.reduce((s2, r) => s2 + num(r.重量), 0);
       const tw = rows.reduce((s2, r) => s2 + (wOf(r) || 0), 0) + ws;
       const wr = rows.filter(r => IX.mat[r.id] && isW(IX.mat[r.id])), wtw = wr.reduce((s2, r) => s2 + (wOf(r) || 0), 0) + ws, wmiss = wr.filter(r => wOf(r) == null).length;
@@ -2522,7 +2522,7 @@ async function alSave() {
   if (rows.some(r => !r.place)) return toast('每一列都要填施工地點', 'err');
   try { await run('allocate', { date: $('#alDate').value, site: selVal('alSite'), rows: rows }); closeModal(); toast('已補登 ' + rows.length + ' 列期初區域用量'); } catch (e) {}
 }
-const RA_COLORS = ['#1f6feb', '#0f8a5f', '#8250df', '#c2410c', '#0e7490', '#be185d', '#a16207', '#4d7c0f'];
+const RA_BLUE = '#1f6feb', RA_GREEN = '#0f8a5f';
 function raToggle(k) { UI.raOpen = UI.raOpen || new Set(); UI.raOpen.has(k) ? UI.raOpen.delete(k) : UI.raOpen.add(k); render(); }
 /* ---------- 吊管吊架總重量補登 ---------- */
 function openWAlloc() {
