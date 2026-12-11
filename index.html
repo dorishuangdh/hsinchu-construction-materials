@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-11.5';   // 前端版本
+const APP_VER = '2026-12-11.6';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -1781,8 +1781,9 @@ PAGES.progress = function () {
   // 吊管支架：所有料件換算成重量（kg）後加總，進度＝已施工總重 ÷ 合約總重
   const wInfo = c => { const ms0 = inCat(c), ok = ms0.filter(m => num(m.合約數量) > 0 && num(m.單位重量) > 0);
     let cw = ok.reduce((a, m) => a + num(m.合約數量) * num(m.單位重量), 0); const cfgW = c === WCAT ? catWeight(c) : 0, auto = cw; if (cfgW > 0) cw = cfgW; let bw = ok.reduce((a, m) => a + builtOf(m.物料ID) * num(m.單位重量), 0);
-    bw += c === WCAT ? wallocSum() : 0;
-    return { n: ok.length, cw: cw, auto: auto, set: cfgW > 0, bw: bw, p: cw > 0 ? bw / cw * 100 : null, miss: ms0.filter(m => num(m.合約數量) > 0 && !(num(m.單位重量) > 0)).length }; };
+    let sysW = bw, alW = 0;
+    if (c === WCAT) { sysW = ms0.reduce((x, m) => x + (usedWeight(m, builtOf(m.物料ID)) || 0), 0); alW = wallocSum(); bw = sysW + alW; }   // 已施工重量＝系統扣料換算總重量（吊管支架全部料件）＋補登總重量
+    return { n: ok.length, cw: cw, auto: auto, set: cfgW > 0, bw: bw, sysW: sysW, alW: alW, p: cw > 0 ? bw / cw * 100 : null, miss: ms0.filter(m => num(m.合約數量) > 0 && !(num(m.單位重量) > 0)).length }; };
   const stat = c => {
     if (c === WCAT) { const W = wInfo(c); return { n: W.n, avg: W.p, done: W.p !== null && W.p >= 100 ? W.n : 0, W: W }; }
     const ps = inCat(c).map(progOf).filter(x => x.p !== null);
@@ -1823,7 +1824,7 @@ PAGES.progress = function () {
   const head = '<thead><tr><th>合約項目</th><th class="num">合約數量</th><th class="num">已進場</th><th class="num">已施工</th><th class="num">剩餘</th><th>進度</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
   h += '<div class="card"><h2 style="margin-top:0">' + (q ? '搜尋結果' : esc(catLabel(c))) + '</h2>' +
     (W ? '<div class="pg-all" style="margin:10px 0"><div><div class="small muted">吊管支架總重進度（所有料件換算後加總）</div><div class="pg-big">' + pctTxt(W.p) + '</div>' +
-      '<div class="small">已施工 <b>' + kg(W.bw) + '</b> ／ 合約 <b>' + kg(W.cw) + '</b>' + (W.set ? ' <span class="chip pri">已設定合約總重</span>' : W.cw ? ' <span class="chip">依各料件合約數量加總</span>' : '') + (canSet ? ' <a href="#" onclick="setCatW(\'' + esc(c) + '\');return false">⚙ 設定合約總重量</a>' : '') + '　' + (W.cw - W.bw >= 0 ? '剩餘 ' + kg(W.cw - W.bw) : '<span style="color:var(--bad)">超出 ' + kg(W.bw - W.cw) + '</span>') + '</div>' +
+      '<div class="small">已施工 <b>' + kg(W.bw) + '</b> ／ 合約 <b>' + kg(W.cw) + '</b> <span class="muted">（系統扣料換算 ' + kg(W.sysW) + ' ＋ 補登 ' + kg(W.alW) + '）</span>' + (W.set ? ' <span class="chip pri">已設定合約總重</span>' : W.cw ? ' <span class="chip">依各料件合約數量加總</span>' : '') + (canSet ? ' <a href="#" onclick="setCatW(\'' + esc(c) + '\');return false">⚙ 設定合約總重量</a>' : '') + '　' + (W.cw - W.bw >= 0 ? '剩餘 ' + kg(W.cw - W.bw) : '<span style="color:var(--bad)">超出 ' + kg(W.bw - W.cw) + '</span>') + '</div>' +
       (W.miss ? '<div class="small" style="color:var(--bad)">有 ' + W.miss + ' 項已設合約數量但缺「單位重量」，未納入總重，請到材料管理補上</div>' : '') + '</div>' + progBar(W.p, true) + '</div>' : '') +
     (withC.length ? '<div class="tbl"><table class="pgt">' + (W ? headW : head) + '<tbody>' + withC.map(W ? rowW : row).join('') + '</tbody></table></div>' : '<div class="empty">' + (ms.length ? '這個大類的材料還沒有設定合約數量' : '沒有材料') + '</div>') +
     (noC.length ? '<details style="margin-top:12px"' + (withC.length ? '' : ' open') + '><summary class="small" style="cursor:pointer">未設定合約數量的材料（' + noC.length + ' 項）' + (canSet ? '— 按「設定」填入合約數量後即可計算進度' : '') + '</summary>' +
