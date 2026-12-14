@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-14.5';   // 前端版本
+const APP_VER = '2026-12-14.10';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -773,6 +773,8 @@ function stkVars(m) { const st = stockOf(m.物料ID); return uniq(list(m.分項)
 const stkV = (m, k) => { const x = ((UI.stk.vc || {})[m.物料ID] || {})[k]; return x === '' || x == null || isNaN(Number(x)) ? null : Number(x); };
 /** 分項盤差：{分項: 差異}（只含有輸入且不相符者） */
 function stkVDiffs(m) { const st = stockOf(m.物料ID), r = {}; stkVars(m).forEach(k => { const v = stkV(m, k); if (v == null) return; const d = Math.round((v - (st.v[k] || 0)) * 10000) / 10000; if (Math.abs(d) > 1e-9) r[k] = d; }); return r; }
+/** 總庫存與各分項合計的落差（舊紀錄沒記分項時會有）；套用分項盤點時會一併對齊 */
+function stkResid(m) { const st = stockOf(m.物料ID); return Math.round((st.total - Object.keys(st.v).reduce((a, k) => a + (st.v[k] || 0), 0)) * 10000) / 10000; }
 function stkVEntered(m) { return stkVars(m).some(k => stkV(m, k) != null); }
 function stkDiff(m) {
   if (stkVars(m).length) { if (!stkVEntered(m)) return null; const d = stkVDiffs(m); return Math.round(Object.keys(d).reduce((a, k) => a + d[k], 0) * 10000) / 10000; }
@@ -788,8 +790,10 @@ function stkConvHtml(m) {
 function stkDiffHtml(m) {
   if (stkVars(m).length) {
     if (!stkVEntered(m)) return '<span class="muted">—</span>';
-    const d = stkVDiffs(m), ks = Object.keys(d); if (!ks.length) return '<span class="chip ok">相符</span>';
-    return ks.map(k => '<div><span class="small">' + esc(k) + '</span> <b style="color:' + (d[k] > 0 ? 'var(--ok,#1a7f37)' : 'var(--bad)') + '">' + (d[k] > 0 ? '＋' : '－') + fmtN(Math.abs(d[k])) + '</b></div>').join('') + '<span class="small muted">' + esc(m.單位) + '・' + (ks.some(k => d[k] > 0) ? '盤盈加庫存' : '') + (ks.some(k => d[k] > 0) && ks.some(k => d[k] < 0) ? '／' : '') + (ks.some(k => d[k] < 0) ? '盤虧扣庫存' : '') + '</span>';
+    const d = stkVDiffs(m), ks = Object.keys(d), rs = stkResid(m);
+    const rsH = Math.abs(rs) > 1e-9 ? '<div class="small" style="color:var(--warn)">總數另調 ' + (rs < 0 ? '＋' : '－') + fmtN(Math.abs(rs)) + '（對齊分項合計）</div>' : '';
+    if (!ks.length) return (Math.abs(rs) > 1e-9 ? '' : '<span class="chip ok">相符</span>') + rsH;
+    return rsH + ks.map(k => '<div><span class="small">' + esc(k) + '</span> <b style="color:' + (d[k] > 0 ? 'var(--ok,#1a7f37)' : 'var(--bad)') + '">' + (d[k] > 0 ? '＋' : '－') + fmtN(Math.abs(d[k])) + '</b></div>').join('') + '<span class="small muted">' + esc(m.單位) + '・' + (ks.some(k => d[k] > 0) ? '盤盈加庫存' : '') + (ks.some(k => d[k] > 0) && ks.some(k => d[k] < 0) ? '／' : '') + (ks.some(k => d[k] < 0) ? '盤虧扣庫存' : '') + '</span>';
   }
   const d = stkDiff(m); if (d == null) return '<span class="muted">—</span>';
   if (Math.abs(d) < 1e-9) return '<span class="chip ok">相符</span>';
@@ -803,7 +807,7 @@ function stkSet(el) {
   const cv = document.getElementById('stkc_' + id); if (cv) cv.innerHTML = stkConvHtml(m);
   const n = stkChanges().length, b = document.getElementById('stkBtn'); if (b) { b.textContent = '套用盤差（' + n + ' 項）'; b.disabled = !n; }
 }
-function stkChanges() { return matsSorted().filter(m => stkVars(m).length ? Object.keys(stkVDiffs(m)).length > 0 : (() => { const d = stkDiff(m); return d != null && Math.abs(d) > 1e-9; })()); }
+function stkChanges() { return matsSorted().filter(m => stkVars(m).length ? (Object.keys(stkVDiffs(m)).length > 0 || (stkVEntered(m) && Math.abs(stkResid(m)) > 1e-9)) : (() => { const d = stkDiff(m); return d != null && Math.abs(d) > 1e-9; })()); }
 function stkView() {
   const q = (UI.stkQ || '').trim();
   const all = matsSorted();
@@ -818,7 +822,7 @@ function stkView() {
         '<div class="small muted"><span id="stkc_' + m.物料ID + '">' + stkConvHtml(m) + '</span>　單位：' + esc(m.單位) + '　<a href="#" data-id="' + m.物料ID + '" onclick="stkSame(this);return false">＝系統</a></div>'
       : '<input class="inp" type="number" inputmode="decimal" step="any" min="0" style="width:110px;text-align:right" data-id="' + m.物料ID + '" value="' + esc(v == null ? '' : v) + '" oninput="stkSet(this)"> ' + esc(m.單位) +
         '<br><span class="small muted" id="stkc_' + m.物料ID + '">' + stkConvHtml(m) + '</span> <a href="#" class="small" data-id="' + m.物料ID + '" onclick="stkSame(this);return false">＝系統</a>';
-    return '<tr><td><b>' + esc(m.名稱) + '</b>' + (m.規格 ? '<br><span class="muted small">' + esc(m.規格) + '</span>' : '') + (vs.length ? '<br><span class="small" style="color:var(--pri)">有顏色分項：請逐分項輸入實盤數量</span>' : '') + '</td>' +
+    return '<tr><td><b>' + esc(m.名稱) + '</b>' + (m.規格 ? '<br><span class="muted small">' + esc(m.規格) + '</span>' : '') + (vs.length ? '<br><span class="small" style="color:var(--pri)">有顏色分項：請逐分項輸入實盤數量</span>' + (Math.abs(stkResid(m)) > 1e-9 ? '<br><span class="small" style="color:var(--warn)">⚠ 分項合計 ' + fmtN(st.total - stkResid(m)) + '，與系統總數 ' + fmtN(st.total) + ' 不同（舊紀錄沒記分項）；套用後總數會對齊分項合計</span>' : '') : '') + '</td>' +
       '<td class="num" data-l="系統庫存"><b>' + fmtN(st.total) + '</b> ' + esc(m.單位) + (convQty(m, 1) != null ? '<br><span class="small muted">＝ ' + fmtN(convQty(m, st.total)) + ' ' + esc(m.換算單位) + '</span>' : '') + '</td>' +
       '<td class="num" data-l="實盤數量">' + cell + '</td>' +
       '<td class="num" id="stkd_' + m.物料ID + '" data-l="差異">' + stkDiffHtml(m) + '</td></tr>';
@@ -1123,7 +1127,7 @@ function poOrderForm(no) {
   POF = { no: no || '', date: ls.length ? ls[0].請購日期 : today(), need: ls.length ? ls[0].預計到貨日 : '',
     lines: ls.length ? ls.map(p => ({ id: p.請購ID, mid: p.物料ID, v: p.分項 || '', name: (!p.品名規格 || p.品名規格 === poNameOld(IX.mat[p.物料ID], p.分項)) ? poName(IX.mat[p.物料ID], p.分項) : p.品名規格,
       nameEd: !!p.品名規格 && p.品名規格 !== poNameOld(IX.mat[p.物料ID], p.分項) && p.品名規格 !== poName(IX.mat[p.物料ID], p.分項),
-      qty: p.請購數量 || p.數量, unit: p.請購單位 || (IX.mat[p.物料ID] || {}).單位, note: p.備註 || '', arrived: num(p.已到貨數量) })) : [{}, {}, {}],
+      qty: p.請購數量 || p.數量, unit: p.請購單位 || (IX.mat[p.物料ID] || {}).單位, note: p.備註 || '', pic: p.附照片 === '是', arrived: num(p.已到貨數量) })) : [{}, {}, {}],
     signed: ls.length ? ls[0].送簽日期 : '' };
   openModal('<div id="pfEdit"><h2>' + (no ? '修改請購單 ' + esc(no) : '開新請購單') + '</h2>' +
     (POF.signed ? '<div class="info small">這張單已於 ' + esc(POF.signed) + ' 送簽：可修改數量、備註或新增品項，原有品項不能移除。</div>' : '') +
@@ -1288,7 +1292,7 @@ function poDraw() {
       '<button class="btn sm bad" title="移除" onclick="poDel(' + i + ')"' + (lock || POF.signed && r.id ? ' disabled' : '') + '>×</button></div>' +
       (r.nw ? poNewMatHtml(i) : '') +
       (m ? '<div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap"><span style="width:22px"></span>' +
-        '<div style="flex:3;min-width:240px"><span class="small muted">品名規格（物料名稱＋規格，可修改）</span><input class="inp" value="' + esc(r.name || '') + '" oninput="POF.lines[' + i + '].name=this.value;POF.lines[' + i + '].nameEd=true"></div>' +
+        '<div style="flex:3;min-width:240px"><span class="small muted">品名規格（物料名稱＋規格，可修改）</span><input class="inp" value="' + esc(r.name || '') + '" oninput="POF.lines[' + i + '].name=this.value;POF.lines[' + i + '].nameEd=true">' + poCtSelect(i, m, r) + (photosOf(m).length ? '<label class="chk" style="margin:6px 0 0;font-size:13px"><input type="checkbox"' + (r.pic ? ' checked' : '') + ' onchange="POF.lines[' + i + '].pic=this.checked"> 📷 附上材料照片在請購單上<span class="muted">（系統有 ' + photosOf(m).length + ' 張，取第 1 張）</span></label>' : '<div class="small muted" style="margin-top:6px">📷 此材料在系統內還沒有照片，無法附在請購單（可到「材料管理」補上照片）</div>') + '</div>' +
         '<div style="flex:none"><span class="small muted">數量</span><div class="row" style="flex-wrap:nowrap;gap:4px"><input class="inp" style="width:90px" type="number" step="any" min="0" value="' + esc(r.qty || '') + '" oninput="POF.lines[' + i + '].qty=this.value;poConv(' + i + ')">' +
           (us.length > 1 ? '<select class="inp" style="width:70px" onchange="POF.lines[' + i + '].unit=this.value;poDraw()">' + us.map(u => '<option' + (u === r.unit ? ' selected' : '') + '>' + esc(u) + '</option>').join('') + '</select>' : '<span class="small">' + esc(m.單位) + '</span>') + '</div>' +
           '<div class="small muted" id="pl_c_' + i + '"></div></div>' +
@@ -1395,6 +1399,18 @@ function poPick(i, mid, keepFocus) {
   poAutoName(i); poDraw();
   if (keepFocus) { const q = $('#pl_q_' + i); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
 }
+/** 品名下方：合約名稱下拉（這個材料對應的合約名稱排第一，其餘合約名稱依序列出），選了就帶入品名（仍可再修改） */
+function poCtSelect(i, m, r) {
+  const own = contractOf(m), all = uniq((D.materials || []).map(contractOf).filter(Boolean)).sort(plCmp);
+  if (!all.length) return '';
+  const opts = (own ? [own] : []).concat(all.filter(x => x !== own));
+  return '<select class="inp" style="margin-top:4px;font-size:13px" onchange="poSetCt(' + i + ',this.value)"><option value="">▾ 選擇合約名稱帶入品名…</option>' +
+    opts.map(x => '<option value="' + esc(x) + '">' + (x === own ? '★ ' : '') + esc(x) + '</option>').join('') + '</select>';
+}
+function poSetCt(i, v) {
+  if (!v) return;
+  const r = POF.lines[i]; r.name = v + (r.v ? '，' + colorWord(r.v) : ''); r.nameEd = true; poDraw();
+}
 function poAutoName(i) { const r = POF.lines[i]; if (!r.nameEd) r.name = poName(IX.mat[r.mid], r.v); }
 function poConv(i) {
   const r = POF.lines[i], m = IX.mat[r.mid], el = $('#pl_c_' + i); if (!el || !m) return;
@@ -1435,7 +1451,7 @@ async function poOrderSave(andExport) {
   if (over.length && !(await poOverAsk(over))) return;
   try {
     const r = await call('savePO', { orderNo: POF.no, date: POF.date, need: POF.need,
-      lines: ls.map(x => ({ id: x.id || '', materialId: x.mid, variant: x.v || '', name: (x.name || '').trim() || poName(IX.mat[x.mid], x.v), qty: num(x.qty), unit: x.unit || IX.mat[x.mid].單位, note: x.note || '' })) });
+      lines: ls.map(x => ({ id: x.id || '', materialId: x.mid, variant: x.v || '', name: (x.name || '').trim() || poName(IX.mat[x.mid], x.v), qty: num(x.qty), unit: x.unit || IX.mat[x.mid].單位, note: x.note || '', photo: !!x.pic })) });
     if (r && r.__boot) setData(r.__boot);
     const no = (r && (r.orderNo || (r.result && r.result.orderNo))) || POF.no;
     closeModal(); toast((POF.no ? '已修改請購單 ' : '已開立請購單 ') + no);
@@ -1459,13 +1475,13 @@ function poPreviewHtml(meta, items) {
           '</td><td style="text-align:center">' + (x ? esc(x.unit) : '') + '</td><td style="text-align:right">' + (x ? fmtN(x.qty) : '') + '</td><td>' + (x ? esc(x.note) : '') + '</td></tr>'; }).join('') +
       '</tbody></table></div>').join('');
 }
-const poItemOf = (m, o) => ({ name: o.name, unit: o.unit, qty: num(o.qty), note: o.note || '', photo: photosOf(m)[0] || '', inC: !!contractOf(m) });
+const poItemOf = (m, o) => ({ name: o.name, unit: o.unit, qty: num(o.qty), note: o.note || '', photo: o.pic ? (photosOf(m)[0] || '') : '', inC: !!contractOf(m) });
 function poPreview() {
   const ls = POF.lines.filter(r => r.mid);
   if (!ls.length) return toast('請先選擇材料', 'err');
   const head = 'DA-A057-' + String(POF.date || today()).replace(/-/g, '');
   const no = POF.no || (head + ('0' + (uniq((D.purchases || []).map(p => p.請購單號).filter(x => x && x.indexOf(head) === 0)).length + 1)).slice(-2));
-  const items = ls.map(r => { const m = IX.mat[r.mid]; return poItemOf(m, { name: (r.name || '').trim() || poName(m, r.v), unit: r.unit || m.單位, qty: r.qty, note: r.note }); });
+  const items = ls.map(r => { const m = IX.mat[r.mid]; return poItemOf(m, { name: (r.name || '').trim() || poName(m, r.v), unit: r.unit || m.單位, qty: r.qty, note: r.note, pic: r.pic }); });
   $('#pfPrev').innerHTML = '<div class="row"><h2 style="margin:0">匯出預覽</h2><span class="sp"></span><button class="btn" onclick="$(\'#pfPrev\').classList.add(\'hide\');$(\'#pfEdit\').classList.remove(\'hide\')">← 返回編輯</button>' +
     '<button class="btn pri" onclick="poOrderSave(true)">儲存並匯出 Excel</button></div>' + (POF.no ? '' : '<div class="small muted">單號為預計編號，儲存時才正式編號。</div>') + poPreviewHtml({ no: no, need: POF.need }, items);
   $('#pfEdit').classList.add('hide'); $('#pfPrev').classList.remove('hide');
@@ -1473,7 +1489,7 @@ function poPreview() {
 }
 function poPreviewOrder(no) {
   const ls = (D.purchases || []).filter(p => p.請購單號 === no);
-  const items = ls.map(p => { const m = IX.mat[p.物料ID]; return poItemOf(m, { name: p.品名規格 || poName(m, p.分項), unit: p.請購單位 || (m ? m.單位 : ''), qty: p.請購數量 || p.數量, note: p.備註 }); });
+  const items = ls.map(p => { const m = IX.mat[p.物料ID]; return poItemOf(m, { name: p.品名規格 || poName(m, p.分項), unit: p.請購單位 || (m ? m.單位 : ''), qty: p.請購數量 || p.數量, note: p.備註, pic: p.附照片 === '是' }); });
   openModal('<div class="row"><h2 style="margin:0">請購單預覽 ' + esc(no) + '</h2><span class="sp"></span><button class="btn" onclick="closeModal()">關閉</button><button class="btn pri" onclick="poExport(\'' + esc(no) + '\')">⬇ 匯出 Excel</button></div>' +
     poPreviewHtml({ no: no, need: ls[0] && ls[0].預計到貨日 }, items), true);
 }
@@ -1573,7 +1589,7 @@ async function poBuildXlsx(no) {
   // 每 15 項一頁：超過就複製範本成第 2、3…頁（每頁都有表頭、簽核欄，單號相同）
   const pages = []; for (let i = 0; i < ls.length; i += PO_MAX) pages.push(ls.slice(i, i + PO_MAX));
   // 照片：每個品項取物料的第 1 張照片縮圖，放在該列「品名規格」欄右側的空白處
-  const pid = p => photosOf(IX.mat[p.物料ID])[0] || '';
+  const pid = p => p.附照片 === '是' ? (photosOf(IX.mat[p.物料ID])[0] || '') : '';
   const want = uniq(ls.map(pid).filter(Boolean)), pics = {};
   if (want.length) {
     try {
