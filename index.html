@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-14.11';   // 前端版本
+const APP_VER = '2026-12-14.12';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -711,7 +711,6 @@ PAGES.stock = function () {
       '</td><td class="num" data-l="實際庫存"><b style="font-size:16px;' + (st.total <= 0 ? 'color:var(--bad)' : '') + '">' + fmtN(st.total) + '</b> ' + esc(m.單位) +
       (packN(m) && st.total > 0 ? '<br><span class="muted small">＝ ' + esc(packText(m, st.total)) + '（1 ' + esc(m.包裝單位) + ' = ' + fmtN(packN(m)) + ' ' + esc(m.單位) + '）</span>' : '') +
       (vs.length ? '<br>' + vs.map(k => '<span class="chip pri">' + esc(k) + ' ' + fmtN(st.v[k]) + '</span>').join('') : '') +
-      (vs.length && Math.abs(stkResid(m)) > 1e-9 ? '<br><span class="small" style="color:var(--warn)">⚠ 分項合計 ' + fmtN(st.total - stkResid(m)) + '，與總數 ' + fmtN(st.total) + ' 差 ' + fmtN(Math.abs(stkResid(m))) + '</span> <a href="#" class="small" data-id="' + m.物料ID + '" onclick="vGapOpen(this.dataset.id);return false">看差異來源</a>' : '') +
       (isWire(m) ? (lo => Math.abs(lo.total) > 1e-9 ? '<br><span class="small" style="color:var(--warn)">現場餘料 ' + fmtN(lo.total) + ' ' + esc(useUnit(m)) + '</span>' +
         (Object.keys(lo.v).filter(k => Math.abs(lo.v[k]) > 1e-9).length ? '<br>' + Object.keys(lo.v).filter(k => Math.abs(lo.v[k]) > 1e-9).map(k => '<span class="chip warn">' + esc(k) + ' ' + fmtN(lo.v[k]) + esc(useUnit(m)) + '</span>').join('') : '') : '')(leftoverOf(m.物料ID)) : '') +
       '</td><td class="num' + (tr > 1e-9 ? '' : ' nil') + '" data-l="在途">' + (tr > 1e-9 ? '<b style="color:var(--warn)">' + fmtN(tr) + '</b> ' + esc(m.單位) + '<br><span class="muted small">' + openPOs(m.物料ID).length + ' 張請購單</span>' : '<span class="muted">—</span>') +
@@ -776,20 +775,6 @@ const stkV = (m, k) => { const x = ((UI.stk.vc || {})[m.物料ID] || {})[k]; ret
 function stkVDiffs(m) { const st = stockOf(m.物料ID), r = {}; stkVars(m).forEach(k => { const v = stkV(m, k); if (v == null) return; const d = Math.round((v - (st.v[k] || 0)) * 10000) / 10000; if (Math.abs(d) > 1e-9) r[k] = d; }); return r; }
 /** 總庫存與各分項合計的落差（舊紀錄沒記分項時會有）；套用分項盤點時會一併對齊 */
 function stkResid(m) { const st = stockOf(m.物料ID); return Math.round((st.total - Object.keys(st.v).reduce((a, k) => a + (st.v[k] || 0), 0)) * 10000) / 10000; }
-/** 總數與分項合計對不上時，列出造成差額的紀錄（沒記分項、或分項合計與數量不符的異動） */
-function vGapOpen(mid) {
-  const m = IX.mat[mid], rows = [];
-  (IX.tBy[mid] || []).forEach(t => {
-    if (t.類型 === '區域分配' || t.類型 === '移倉') return;
-    const o = pj(t.分項明細), q = num(t.數量), vs = o ? Object.keys(o).reduce((a, k) => a + num(o[k]), 0) : 0;
-    if (Math.abs(q - vs) > 1e-9) rows.push({ t: t, gap: q - vs, why: o ? '分項合計 ' + fmtN(vs) + '，與數量不符' : '沒有記分項' });
-  });
-  const sg = t => (t.類型 === '領出' || t.類型 === '盤虧' || t.類型 === '退貨') ? -1 : 1;
-  openModal('<h2>分項差異來源：' + esc(label(m)) + '</h2><p class="muted small">下列異動的數量沒有（完整）記到顏色分項，所以總數與分項合計不同。做「總盤點」並輸入各分項後，系統會自動對齊。</p>' +
-    '<div class="tbl"><table><thead><tr><th>時間</th><th>類型</th><th class="num">數量</th><th>原因</th><th>備註</th></tr></thead><tbody>' +
-    (rows.length ? rows.map(r => '<tr><td class="small">' + esc(String(r.t.時間).slice(0, 16)) + '</td><td>' + esc(r.t.類型) + '</td><td class="num">' + (sg(r.t) > 0 ? '＋' : '－') + fmtN(r.gap) + '</td><td class="small">' + esc(r.why) + '</td><td class="small">' + esc(r.t.備註 || '') + '</td></tr>').join('') : '<tr><td colspan="5" class="empty">找不到對應紀錄</td></tr>') +
-    '</tbody></table></div><div class="row end" style="margin-top:12px"><button class="btn" onclick="closeModal()">關閉</button></div>', true);
-}
 function stkVEntered(m) { return stkVars(m).some(k => stkV(m, k) != null); }
 function stkDiff(m) {
   if (stkVars(m).length) { if (!stkVEntered(m)) return null; const d = stkVDiffs(m); return Math.round(Object.keys(d).reduce((a, k) => a + d[k], 0) * 10000) / 10000; }
@@ -806,9 +791,8 @@ function stkDiffHtml(m) {
   if (stkVars(m).length) {
     if (!stkVEntered(m)) return '<span class="muted">—</span>';
     const d = stkVDiffs(m), ks = Object.keys(d), rs = stkResid(m);
-    const rsH = Math.abs(rs) > 1e-9 ? '<div class="small" style="color:var(--warn)">總數另調 ' + (rs < 0 ? '＋' : '－') + fmtN(Math.abs(rs)) + '（對齊分項合計）</div>' : '';
-    if (!ks.length) return (Math.abs(rs) > 1e-9 ? '' : '<span class="chip ok">相符</span>') + rsH;
-    return rsH + ks.map(k => '<div><span class="small">' + esc(k) + '</span> <b style="color:' + (d[k] > 0 ? 'var(--ok,#1a7f37)' : 'var(--bad)') + '">' + (d[k] > 0 ? '＋' : '－') + fmtN(Math.abs(d[k])) + '</b></div>').join('') + '<span class="small muted">' + esc(m.單位) + '・' + (ks.some(k => d[k] > 0) ? '盤盈加庫存' : '') + (ks.some(k => d[k] > 0) && ks.some(k => d[k] < 0) ? '／' : '') + (ks.some(k => d[k] < 0) ? '盤虧扣庫存' : '') + '</span>';
+    if (!ks.length) return '<span class="chip ok">相符</span>';
+    return ks.map(k => '<div><span class="small">' + esc(k) + '</span> <b style="color:' + (d[k] > 0 ? 'var(--ok,#1a7f37)' : 'var(--bad)') + '">' + (d[k] > 0 ? '＋' : '－') + fmtN(Math.abs(d[k])) + '</b></div>').join('') + '<span class="small muted">' + esc(m.單位) + '・' + (ks.some(k => d[k] > 0) ? '盤盈加庫存' : '') + (ks.some(k => d[k] > 0) && ks.some(k => d[k] < 0) ? '／' : '') + (ks.some(k => d[k] < 0) ? '盤虧扣庫存' : '') + '</span>';
   }
   const d = stkDiff(m); if (d == null) return '<span class="muted">—</span>';
   if (Math.abs(d) < 1e-9) return '<span class="chip ok">相符</span>';
@@ -831,14 +815,14 @@ function stkView() {
   const c = UI.stC, ms = all.filter(m => q ? matches(m, q) : grp(m) === c);
   const cnt = x => all.filter(m => grp(m) === x && stkDiff(m) != null).length;
   const rows = ms.map(m => {
-    const st = stockOf(m.物料ID), v = UI.stk.c[m.物料ID], vs = stkVars(m);
+    const st = stockOf(m.物料ID), v = UI.stk.c[m.物料ID], vs = stkVars(m), sysT = vs.length ? vs.reduce((a, k) => a + (st.v[k] || 0), 0) : st.total;   // 有分項：庫存總數＝各分項加總
     const cell = vs.length
       ? vs.map(k => '<div class="row" style="flex-wrap:nowrap;gap:6px;justify-content:flex-end;margin-bottom:4px"><span class="small">' + esc(k) + '</span><span class="small muted">系統 ' + fmtN(st.v[k] || 0) + (convQty(m, 1) != null ? '（' + fmtN(convQty(m, st.v[k] || 0)) + ' ' + esc(m.換算單位) + '）' : '') + '</span><input class="inp" type="number" inputmode="decimal" step="any" min="0" style="width:84px;text-align:right" data-id="' + m.物料ID + '" data-k="' + esc(k) + '" value="' + esc(((UI.stk.vc || {})[m.物料ID] || {})[k] == null ? '' : UI.stk.vc[m.物料ID][k]) + '" oninput="stkSet(this)"></div>').join('') +
         '<div class="small muted"><span id="stkc_' + m.物料ID + '">' + stkConvHtml(m) + '</span>　單位：' + esc(m.單位) + '　<a href="#" data-id="' + m.物料ID + '" onclick="stkSame(this);return false">＝系統</a></div>'
       : '<input class="inp" type="number" inputmode="decimal" step="any" min="0" style="width:110px;text-align:right" data-id="' + m.物料ID + '" value="' + esc(v == null ? '' : v) + '" oninput="stkSet(this)"> ' + esc(m.單位) +
         '<br><span class="small muted" id="stkc_' + m.物料ID + '">' + stkConvHtml(m) + '</span> <a href="#" class="small" data-id="' + m.物料ID + '" onclick="stkSame(this);return false">＝系統</a>';
-    return '<tr><td><b>' + esc(m.名稱) + '</b>' + (m.規格 ? '<br><span class="muted small">' + esc(m.規格) + '</span>' : '') + (vs.length ? '<br><span class="small" style="color:var(--pri)">有顏色分項：請逐分項輸入實盤數量</span>' + (Math.abs(stkResid(m)) > 1e-9 ? '<br><span class="small" style="color:var(--warn)">⚠ 分項合計 ' + fmtN(st.total - stkResid(m)) + '，與系統總數 ' + fmtN(st.total) + ' 不同（舊紀錄沒記分項）；套用後總數會對齊分項合計</span>' : '') : '') + '</td>' +
-      '<td class="num" data-l="系統庫存"><b>' + fmtN(st.total) + '</b> ' + esc(m.單位) + (convQty(m, 1) != null ? '<br><span class="small muted">＝ ' + fmtN(convQty(m, st.total)) + ' ' + esc(m.換算單位) + '</span>' : '') + '</td>' +
+    return '<tr><td><b>' + esc(m.名稱) + '</b>' + (m.規格 ? '<br><span class="muted small">' + esc(m.規格) + '</span>' : '') + (vs.length ? '<br><span class="small" style="color:var(--pri)">有顏色分項：請逐分項輸入實盤數量</span>' : '') + '</td>' +
+      '<td class="num" data-l="系統庫存"><b>' + fmtN(sysT) + '</b> ' + esc(m.單位) + (convQty(m, 1) != null ? '<br><span class="small muted">＝ ' + fmtN(convQty(m, sysT)) + ' ' + esc(m.換算單位) + '</span>' : '') + '</td>' +
       '<td class="num" data-l="實盤數量">' + cell + '</td>' +
       '<td class="num" id="stkd_' + m.物料ID + '" data-l="差異">' + stkDiffHtml(m) + '</td></tr>';
   }).join('');
