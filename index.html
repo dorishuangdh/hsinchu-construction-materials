@@ -202,7 +202,7 @@ tr.sub td{background:#fbfcfd}
  * 設定：把 Apps Script「網頁應用程式」部署後的網址貼在下面
  * （網址長得像 https://script.google.com/macros/s/…/exec）
  * ============================================================ */
-const API_URL = 'https://script.google.com/macros/s/AKfycbypgaHGgWn9n4UbU7QlljHXy0W9tQ9yi8WW4wYK1Iql7zpogr8nCMyTcGKZGrugGOLfEA/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbypgaHGgWn9n4UbU7QlljHXy0W9tQ9yi8WW4wYK1Iql7zpogr8nCMyTcGKZGrugGOLfEA/exec'
 
 /* ====================== 基本工具 ====================== */
 const $ = s => document.querySelector(s);
@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-11.8';   // 前端版本
+const APP_VER = '2026-12-14.1';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -334,7 +334,7 @@ function index() {
     const s = IX.stock[t.物料ID] || (IX.stock[t.物料ID] = { total: 0, v: {}, inQ: 0, outQ: 0 });
     const q = num(t.數量), sg = (t.類型 === '領出' || t.類型 === '盤虧' || t.類型 === '退貨') ? -1 : 1;
     s.total += sg * q;
-    if (t.類型 === '盤盈' || t.類型 === '盤虧') return;   // 盤點調整：只改庫存，不算進場／領用
+    if (t.類型 === '盤盈' || t.類型 === '盤虧') { const o2 = pj(t.分項明細); if (o2) Object.keys(o2).forEach(k => s.v[k] = (s.v[k] || 0) + sg * num(o2[k])); return; }   // 盤點調整：只改庫存（含分項），不算進場／領用
     if (t.類型 === '退貨') s.inQ -= q;                     // 退給廠商：扣回已進場數量，不算領用
     else if (sg > 0) s.inQ += q; else s.outQ += q;
     const o = pj(t.分項明細); if (o) Object.keys(o).forEach(k => s.v[k] = (s.v[k] || 0) + sg * num(o[k]));
@@ -768,21 +768,35 @@ async function rtSubmit() {
 /* ---------- 總盤點：輸入實盤數量，直接以差額盤盈（加）／盤虧（扣） ---------- */
 function stkStart() { UI.stk = { c: {}, note: '', date: '' }; UI.stkQ = ''; render(); window.scrollTo(0, 0); }
 function stkCancel() { UI.stk = null; render(); }
+/** 有顏色分項的材料：盤點可逐分項輸入；回傳分項名稱（含系統內有庫存的分項） */
+function stkVars(m) { const st = stockOf(m.物料ID); return uniq(list(m.分項).concat(Object.keys(st.v).filter(k => Math.abs(st.v[k]) > 1e-9))); }
+const stkV = (m, k) => { const x = ((UI.stk.vc || {})[m.物料ID] || {})[k]; return x === '' || x == null || isNaN(Number(x)) ? null : Number(x); };
+/** 分項盤差：{分項: 差異}（只含有輸入且不相符者） */
+function stkVDiffs(m) { const st = stockOf(m.物料ID), r = {}; stkVars(m).forEach(k => { const v = stkV(m, k); if (v == null) return; const d = Math.round((v - (st.v[k] || 0)) * 10000) / 10000; if (Math.abs(d) > 1e-9) r[k] = d; }); return r; }
+function stkVEntered(m) { return stkVars(m).some(k => stkV(m, k) != null); }
 function stkDiff(m) {
+  if (stkVars(m).length) { if (!stkVEntered(m)) return null; const d = stkVDiffs(m); return Math.round(Object.keys(d).reduce((a, k) => a + d[k], 0) * 10000) / 10000; }
   const v = UI.stk.c[m.物料ID]; if (v === '' || v == null || isNaN(Number(v))) return null;
   return Math.round((Number(v) - stockOf(m.物料ID).total) * 10000) / 10000;
 }
 function stkDiffHtml(m) {
+  if (stkVars(m).length) {
+    if (!stkVEntered(m)) return '<span class="muted">—</span>';
+    const d = stkVDiffs(m), ks = Object.keys(d); if (!ks.length) return '<span class="chip ok">相符</span>';
+    return ks.map(k => '<div><span class="small">' + esc(k) + '</span> <b style="color:' + (d[k] > 0 ? 'var(--ok,#1a7f37)' : 'var(--bad)') + '">' + (d[k] > 0 ? '＋' : '－') + fmtN(Math.abs(d[k])) + '</b></div>').join('') + '<span class="small muted">' + esc(m.單位) + '・' + (ks.some(k => d[k] > 0) ? '盤盈加庫存' : '') + (ks.some(k => d[k] > 0) && ks.some(k => d[k] < 0) ? '／' : '') + (ks.some(k => d[k] < 0) ? '盤虧扣庫存' : '') + '</span>';
+  }
   const d = stkDiff(m); if (d == null) return '<span class="muted">—</span>';
   if (Math.abs(d) < 1e-9) return '<span class="chip ok">相符</span>';
   return '<b style="color:' + (d > 0 ? 'var(--ok,#1a7f37)' : 'var(--bad)') + '">' + (d > 0 ? '＋' : '－') + fmtN(Math.abs(d)) + '</b> ' + esc(m.單位) + '<br><span class="small muted">' + (d > 0 ? '盤盈・加庫存' : '盤虧・扣庫存') + '</span>';
 }
 function stkSet(el) {
-  const id = el.dataset.id; UI.stk.c[id] = el.value;
-  const m = IX.mat[id], c = document.getElementById('stkd_' + id); if (c) c.innerHTML = stkDiffHtml(m);
+  const id = el.dataset.id, m = IX.mat[id];
+  if (el.dataset.k != null) { (UI.stk.vc || (UI.stk.vc = {}))[id] = (UI.stk.vc[id] || {}); UI.stk.vc[id][el.dataset.k] = el.value; }
+  else UI.stk.c[id] = el.value;
+  const c = document.getElementById('stkd_' + id); if (c) c.innerHTML = stkDiffHtml(m);
   const n = stkChanges().length, b = document.getElementById('stkBtn'); if (b) { b.textContent = '套用盤差（' + n + ' 項）'; b.disabled = !n; }
 }
-function stkChanges() { return matsSorted().filter(m => { const d = stkDiff(m); return d != null && Math.abs(d) > 1e-9; }); }
+function stkChanges() { return matsSorted().filter(m => stkVars(m).length ? Object.keys(stkVDiffs(m)).length > 0 : (() => { const d = stkDiff(m); return d != null && Math.abs(d) > 1e-9; })()); }
 function stkView() {
   const q = (UI.stkQ || '').trim();
   const all = matsSorted();
@@ -791,12 +805,15 @@ function stkView() {
   const c = UI.stC, ms = all.filter(m => q ? matches(m, q) : grp(m) === c);
   const cnt = x => all.filter(m => grp(m) === x && stkDiff(m) != null).length;
   const rows = ms.map(m => {
-    const st = stockOf(m.物料ID), v = UI.stk.c[m.物料ID];
-    const hasV = Object.keys(st.v).some(k => Math.abs(st.v[k]) > 1e-9);
-    return '<tr><td><b>' + esc(m.名稱) + '</b>' + (m.規格 ? '<br><span class="muted small">' + esc(m.規格) + '</span>' : '') + (hasV ? '<br><span class="small" style="color:var(--warn)">有顏色分項：盤差只調總數，分項請另行檢查</span>' : '') + '</td>' +
+    const st = stockOf(m.物料ID), v = UI.stk.c[m.物料ID], vs = stkVars(m);
+    const cell = vs.length
+      ? vs.map(k => '<div class="row" style="flex-wrap:nowrap;gap:6px;justify-content:flex-end;margin-bottom:4px"><span class="small">' + esc(k) + '</span><span class="small muted">系統 ' + fmtN(st.v[k] || 0) + '</span><input class="inp" type="number" inputmode="decimal" step="any" min="0" style="width:84px;text-align:right" data-id="' + m.物料ID + '" data-k="' + esc(k) + '" value="' + esc(((UI.stk.vc || {})[m.物料ID] || {})[k] == null ? '' : UI.stk.vc[m.物料ID][k]) + '" oninput="stkSet(this)"></div>').join('') +
+        '<div class="small muted">單位：' + esc(m.單位) + '　<a href="#" data-id="' + m.物料ID + '" onclick="stkSame(this);return false">＝系統</a></div>'
+      : '<input class="inp" type="number" inputmode="decimal" step="any" min="0" style="width:110px;text-align:right" data-id="' + m.物料ID + '" value="' + esc(v == null ? '' : v) + '" oninput="stkSet(this)"> ' + esc(m.單位) +
+        '<br><a href="#" class="small" data-id="' + m.物料ID + '" onclick="stkSame(this);return false">＝系統</a>';
+    return '<tr><td><b>' + esc(m.名稱) + '</b>' + (m.規格 ? '<br><span class="muted small">' + esc(m.規格) + '</span>' : '') + (vs.length ? '<br><span class="small" style="color:var(--pri)">有顏色分項：請逐分項輸入實盤數量</span>' : '') + '</td>' +
       '<td class="num" data-l="系統庫存"><b>' + fmtN(st.total) + '</b> ' + esc(m.單位) + '</td>' +
-      '<td class="num" data-l="實盤數量"><input class="inp" type="number" inputmode="decimal" step="any" min="0" style="width:110px;text-align:right" data-id="' + m.物料ID + '" value="' + esc(v == null ? '' : v) + '" oninput="stkSet(this)"> ' + esc(m.單位) +
-      '<br><a href="#" class="small" data-id="' + m.物料ID + '" onclick="stkSame(this);return false">＝系統</a></td>' +
+      '<td class="num" data-l="實盤數量">' + cell + '</td>' +
       '<td class="num" id="stkd_' + m.物料ID + '" data-l="差異">' + stkDiffHtml(m) + '</td></tr>';
   }).join('');
   const btns = '<div class="cats" style="margin-top:12px">' + cats.map(x => '<button class="' + (!q && x === c ? 'on' : '') + '" data-c="' + esc(x) + '" onclick="UI.stC=this.dataset.c;UI.stkQ=\'\';render()">' +
@@ -811,15 +828,21 @@ function stkView() {
     '<div><label class="small muted">備註（例：2026 年底總盤點）</label><input class="inp" value="' + esc(UI.stk.note) + '" oninput="UI.stk.note=this.value"></div></div>' +
     '<div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn pri big" id="stkBtn" ' + (n ? '' : 'disabled') + ' onclick="stkApply()">套用盤差（' + n + ' 項）</button></div></div>';
 }
-function stkSame(a) { const m = IX.mat[a.dataset.id]; UI.stk.c[m.物料ID] = String(stockOf(m.物料ID).total); render(); }
+function stkSame(a) {
+  const m = IX.mat[a.dataset.id], vs = stkVars(m);
+  if (vs.length) { const st = stockOf(m.物料ID); (UI.stk.vc || (UI.stk.vc = {}))[m.物料ID] = {}; vs.forEach(k => { UI.stk.vc[m.物料ID][k] = String(st.v[k] || 0); }); }
+  else UI.stk.c[m.物料ID] = String(stockOf(m.物料ID).total);
+  render();
+}
 async function stkApply() {
   const ch = stkChanges(); if (!ch.length) return toast('沒有差異需要調整', 'err');
-  const up = ch.filter(m => stkDiff(m) > 0).length, dn = ch.length - up;
-  const lines = ch.slice(0, 12).map(m => esc(label(m)) + '：' + fmtN(stockOf(m.物料ID).total) + ' → ' + fmtN(UI.stk.c[m.物料ID]) + ' ' + esc(m.單位)).join('<br>') + (ch.length > 12 ? '<br>…等共 ' + ch.length + ' 項' : '');
+  const dOf = m => stkVars(m).length ? stkVDiffs(m) : null;
+  const up = ch.filter(m => { const d = dOf(m); return d ? Object.keys(d).some(k => d[k] > 0) : stkDiff(m) > 0; }).length, dn = ch.filter(m => { const d = dOf(m); return d ? Object.keys(d).some(k => d[k] < 0) : stkDiff(m) < 0; }).length;
+  const lines = ch.slice(0, 12).map(m => { const d = dOf(m); return esc(label(m)) + '：' + (d ? Object.keys(d).map(k => esc(k) + ' ' + (d[k] > 0 ? '＋' : '－') + fmtN(Math.abs(d[k]))).join('、') + ' ' + esc(m.單位) : fmtN(stockOf(m.物料ID).total) + ' → ' + fmtN(UI.stk.c[m.物料ID]) + ' ' + esc(m.單位)); }).join('<br>') + (ch.length > 12 ? '<br>…等共 ' + ch.length + ' 項' : '');
   const ok = await ask('確認套用盤差？', { html: '盤盈（加庫存）' + up + ' 項、盤虧（扣庫存）' + dn + ' 項。<br><div class="small" style="margin-top:6px">' + lines + '</div>', ok: '確認套用' });
   if (!ok) return;
   try {
-    const r = await call('stocktake', { items: ch.map(m => ({ materialId: m.物料ID, actual: UI.stk.c[m.物料ID] })), date: UI.stk.date, note: UI.stk.note });
+    const r = await call('stocktake', { items: ch.map(m => stkVars(m).length ? { materialId: m.物料ID, variants: stkVars(m).reduce((o, k) => { const v = stkV(m, k); if (v != null) o[k] = v; return o; }, {}) } : { materialId: m.物料ID, actual: UI.stk.c[m.物料ID] }), date: UI.stk.date, note: UI.stk.note });
     if (r && r.__boot) setData(r.__boot);
     UI.stk = null; toast('已套用盤差：盤盈 ' + up + ' 項、盤虧 ' + dn + ' 項'); render();
   } catch (e) { toast(e.message, 'err'); }
