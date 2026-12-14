@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-14.1';   // 前端版本
+const APP_VER = '2026-12-14.5';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -779,6 +779,12 @@ function stkDiff(m) {
   const v = UI.stk.c[m.物料ID]; if (v === '' || v == null || isNaN(Number(v))) return null;
   return Math.round((Number(v) - stockOf(m.物料ID).total) * 10000) / 10000;
 }
+/** 實盤數量換算（例：1 卷 ＝ 100 m） */
+function stkConvHtml(m) {
+  if (convQty(m, 1) == null) return '';
+  const v = stkVars(m).length ? stkVars(m).reduce((a, k) => a + (stkV(m, k) || 0), 0) : (UI.stk.c[m.物料ID] === '' || UI.stk.c[m.物料ID] == null ? null : num(UI.stk.c[m.物料ID]));
+  return v == null ? '' : '＝ ' + fmtN(convQty(m, v)) + ' ' + esc(m.換算單位);
+}
 function stkDiffHtml(m) {
   if (stkVars(m).length) {
     if (!stkVEntered(m)) return '<span class="muted">—</span>';
@@ -794,6 +800,7 @@ function stkSet(el) {
   if (el.dataset.k != null) { (UI.stk.vc || (UI.stk.vc = {}))[id] = (UI.stk.vc[id] || {}); UI.stk.vc[id][el.dataset.k] = el.value; }
   else UI.stk.c[id] = el.value;
   const c = document.getElementById('stkd_' + id); if (c) c.innerHTML = stkDiffHtml(m);
+  const cv = document.getElementById('stkc_' + id); if (cv) cv.innerHTML = stkConvHtml(m);
   const n = stkChanges().length, b = document.getElementById('stkBtn'); if (b) { b.textContent = '套用盤差（' + n + ' 項）'; b.disabled = !n; }
 }
 function stkChanges() { return matsSorted().filter(m => stkVars(m).length ? Object.keys(stkVDiffs(m)).length > 0 : (() => { const d = stkDiff(m); return d != null && Math.abs(d) > 1e-9; })()); }
@@ -807,12 +814,12 @@ function stkView() {
   const rows = ms.map(m => {
     const st = stockOf(m.物料ID), v = UI.stk.c[m.物料ID], vs = stkVars(m);
     const cell = vs.length
-      ? vs.map(k => '<div class="row" style="flex-wrap:nowrap;gap:6px;justify-content:flex-end;margin-bottom:4px"><span class="small">' + esc(k) + '</span><span class="small muted">系統 ' + fmtN(st.v[k] || 0) + '</span><input class="inp" type="number" inputmode="decimal" step="any" min="0" style="width:84px;text-align:right" data-id="' + m.物料ID + '" data-k="' + esc(k) + '" value="' + esc(((UI.stk.vc || {})[m.物料ID] || {})[k] == null ? '' : UI.stk.vc[m.物料ID][k]) + '" oninput="stkSet(this)"></div>').join('') +
-        '<div class="small muted">單位：' + esc(m.單位) + '　<a href="#" data-id="' + m.物料ID + '" onclick="stkSame(this);return false">＝系統</a></div>'
+      ? vs.map(k => '<div class="row" style="flex-wrap:nowrap;gap:6px;justify-content:flex-end;margin-bottom:4px"><span class="small">' + esc(k) + '</span><span class="small muted">系統 ' + fmtN(st.v[k] || 0) + (convQty(m, 1) != null ? '（' + fmtN(convQty(m, st.v[k] || 0)) + ' ' + esc(m.換算單位) + '）' : '') + '</span><input class="inp" type="number" inputmode="decimal" step="any" min="0" style="width:84px;text-align:right" data-id="' + m.物料ID + '" data-k="' + esc(k) + '" value="' + esc(((UI.stk.vc || {})[m.物料ID] || {})[k] == null ? '' : UI.stk.vc[m.物料ID][k]) + '" oninput="stkSet(this)"></div>').join('') +
+        '<div class="small muted"><span id="stkc_' + m.物料ID + '">' + stkConvHtml(m) + '</span>　單位：' + esc(m.單位) + '　<a href="#" data-id="' + m.物料ID + '" onclick="stkSame(this);return false">＝系統</a></div>'
       : '<input class="inp" type="number" inputmode="decimal" step="any" min="0" style="width:110px;text-align:right" data-id="' + m.物料ID + '" value="' + esc(v == null ? '' : v) + '" oninput="stkSet(this)"> ' + esc(m.單位) +
-        '<br><a href="#" class="small" data-id="' + m.物料ID + '" onclick="stkSame(this);return false">＝系統</a>';
+        '<br><span class="small muted" id="stkc_' + m.物料ID + '">' + stkConvHtml(m) + '</span> <a href="#" class="small" data-id="' + m.物料ID + '" onclick="stkSame(this);return false">＝系統</a>';
     return '<tr><td><b>' + esc(m.名稱) + '</b>' + (m.規格 ? '<br><span class="muted small">' + esc(m.規格) + '</span>' : '') + (vs.length ? '<br><span class="small" style="color:var(--pri)">有顏色分項：請逐分項輸入實盤數量</span>' : '') + '</td>' +
-      '<td class="num" data-l="系統庫存"><b>' + fmtN(st.total) + '</b> ' + esc(m.單位) + '</td>' +
+      '<td class="num" data-l="系統庫存"><b>' + fmtN(st.total) + '</b> ' + esc(m.單位) + (convQty(m, 1) != null ? '<br><span class="small muted">＝ ' + fmtN(convQty(m, st.total)) + ' ' + esc(m.換算單位) + '</span>' : '') + '</td>' +
       '<td class="num" data-l="實盤數量">' + cell + '</td>' +
       '<td class="num" id="stkd_' + m.物料ID + '" data-l="差異">' + stkDiffHtml(m) + '</td></tr>';
   }).join('');
@@ -2091,7 +2098,7 @@ async function slipSubmit() {
   if (!D.me && !selVal('slipP')) return toast('請選擇領料人', 'err');
   if (!S.sig) return toast('請先簽名', 'err');
   const date = $('#slipDate').value || today(); if (date > today()) return toast('領料日期不能晚於今天', 'err');
-  if (S.loc.trim()) { const bad = Object.keys(sum).filter(k => (locStockOf(k)[S.loc.trim()] || 0) < sum[k] - 1e-9); if (bad.length && !(await ask('儲位庫存不足', { msg: '「' + S.loc.trim() + '」的庫存不夠：' + bad.map(k => label(IX.mat[k])).join('、') + '。仍要送出嗎？', ok: '仍要送出' }))) return; }
+  // 所選儲位庫存不足時，後端自動補扣其他儲位
   const rows = Object.keys(sum).map(k => esc(label(IX.mat[k])) + '　<b>' + fmtN(sum[k]) + ' ' + esc(IX.mat[k].單位) + '</b>').join('<br>');
   if (!(await ask('確認送出領料單？', { html: '<div class="small">' + rows + '</div><div class="small muted" style="margin-top:6px">送出後會扣庫存並留存簽名。</div>', ok: '確認送出' }))) return;
   const b = $('#slipBtn'); if (b) b.disabled = true;
@@ -2138,16 +2145,30 @@ function locStockOf(mid) {
   });
   return r;
 }
+/** 各存放位置的分項庫存：{位置: {分項: 數量}}（只計有「分項明細」的異動） */
+function locVarOf(mid) {
+  const r = {}, add = (k, v, q) => { (r[k] = r[k] || {})[v] = ((r[k] || {})[v] || 0) + q; };
+  (IX.tBy[mid] || []).forEach(t => {
+    if (t.類型 === '區域分配') return;
+    const o = pj(t.分項明細); if (!o) return;
+    const k = String(t.存放位置 || '').trim();
+    Object.keys(o).forEach(v => {
+      const q = num(o[v]);
+      if (t.類型 === '移倉') { add(k, v, -q); add(String(t.目的位置 || '').trim(), v, q); }
+      else add(k, v, t.類型 === '領出' || t.類型 === '盤虧' || t.類型 === '退貨' ? -q : q);
+    });
+  });
+  return r;
+}
 /** 庫存總覽：各存放位置的庫存數量（舊資料沒記位置、物料只設一個位置時，算在那個位置） */
 function locBreakHtml(m) {
   const ls = locStockOf(m.物料ID), cfg = list(m.存放位置), u = esc(m.單位);
   if (ls[''] && cfg.length === 1 && Object.keys(ls).length === 1) { ls[cfg[0]] = ls['']; delete ls['']; }   // 只有舊資料（沒記位置）且物料只設一個位置
   const ks = Object.keys(ls).filter(k => Math.abs(ls[k]) > 1e-9).sort((a, b) => ls[b] - ls[a]);
-  const empty = cfg.filter(l => ks.indexOf(l) < 0);
-  if (!ks.length && !empty.length) return '';
+  if (!ks.length) return '';
   return '<div class="locs">' + ks.map(k => '<div class="loc' + (ls[k] < 0 ? ' neg' : '') + '"><span>📍 ' + esc(k || '未指定位置') + '</span><b>' + fmtN(ls[k]) + '</b> ' + u +
       (packN(m) && ls[k] > 0 && ls[k] >= packN(m) ? '<span class="muted">（' + esc(packText(m, ls[k])) + '）</span>' : '') + '</div>').join('') +
-    empty.map(l => '<div class="loc zero"><span>📍 ' + esc(l) + '</span><b>0</b> ' + u + '</div>').join('') + '</div>';
+    '</div>';
 }
 /** 移倉：選原位置（列出各位置庫存）→ 目的位置 → 數量 */
 function openTransfer(mid) {
@@ -2159,7 +2180,7 @@ function openTransfer(mid) {
   openModal('<h2>⇄ 移倉：' + esc(label(m)) + '</h2><p class="muted small">把庫存從一個位置搬到另一個位置，總庫存不變。舊資料沒記位置的庫存在「未指定位置」，可用這裡歸到實際位置。</p>' +
     '<input type="hidden" id="trfMat" value="' + esc(mid) + '">' +
     '<div class="grid2"><div><label>從（原位置）</label><select class="inp" id="trfFrom" onchange="trfHint()">' + froms.map(k => '<option value="' + esc(k) + '">' + esc(nm(k)) + '　〔存 ' + fmtN(ls[k]) + ' ' + u + '〕</option>').join('') + '</select></div>' +
-    '<div><label>移到（目的位置）</label><input class="inp" id="trfTo" list="trfDl" placeholder="選擇或輸入新位置"><datalist id="trfDl">' + dests.map(l => '<option value="' + esc(l) + '">').join('') + '</datalist></div></div>' +
+    '<div><label>移到（目的位置）</label><select class="inp" id="trfToS" onchange="trfToCh()"><option value="">— 請選擇位置 —</option>' + dests.map(l => '<option value="' + esc(l) + '">' + esc(l) + '</option>').join('') + '<option value="__new">＋ 新增位置…</option></select><input class="inp" id="trfTo" style="display:none;margin-top:6px" placeholder="輸入新位置名稱"></div></div>' +
     qtyBlock('trf', m, false, false) +
     '<div class="row" style="gap:6px;margin-top:4px"><button class="btn sm" type="button" onclick="trfAll()">全部移過去</button><span class="small muted" id="trfInfo"></span></div>' +
     '<div class="grid2"><div><label>日期</label><input type="date" class="inp" id="trfDate" value="' + today() + '" max="' + today() + '"></div><div><label>經手人員</label>' + personField('trfP') + '</div></div>' +
@@ -2167,14 +2188,24 @@ function openTransfer(mid) {
     '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="trfBtn" onclick="doTransfer()">確認移倉</button></div>');
   trfHint();
 }
+function trfToCh() {
+  const v = $('#trfToS').value, t = $('#trfTo');
+  if (v === '__new') { t.style.display = ''; t.value = ''; t.focus(); } else { t.style.display = 'none'; t.value = v; }
+}
 function trfHint() {
   const m = IX.mat[$('#trfMat').value], k = $('#trfFrom').value, n = locStockOf(m.物料ID)[k] || 0;
   $('#trfInfo').textContent = '「' + (k || '未指定位置') + '」目前有 ' + fmtN(n) + ' ' + m.單位 + (packN(m) && n >= packN(m) ? '（' + packText(m, n) + '）' : '');
 }
 function trfAll() {
   const m = IX.mat[$('#trfMat').value], n = locStockOf(m.物料ID)[$('#trfFrom').value] || 0;
-  if (list(m.分項).length) return toast('有分項的材料請逐項填數量', 'err');
   if ($('#trf_u')) $('#trf_u').value = '';
+  if (list(m.分項).length) {   // 有分項：把原位置各分項的庫存一次帶入
+    const lv = locVarOf(m.物料ID)[$('#trfFrom').value] || {}; let got = 0;
+    $$('.trf-vq').forEach(i => { const v = Math.max(0, Math.round(num(lv[i.dataset.k]) * 1e6) / 1e6); i.value = v > 0 ? v : ''; got += v; });
+    qtyHint('trf');
+    if (Math.abs(got - n) > 1e-6) toast('此位置的分項紀錄合計 ' + fmtN(got) + '，與位置庫存 ' + fmtN(n) + ' 不同（舊資料沒記分項），請補填差額', 'err');
+    return;
+  }
   $('#trf_q').value = n; qtyHint('trf');
 }
 async function doTransfer() {
@@ -2236,8 +2267,7 @@ async function doIssue(add) {
     if (!(ru.used > 0)) return toast('請輸入扣料數量，或只用餘料時填實際使用量', 'err');
   }
   const st = stockOf(m.物料ID); if (q.qty > st.total + 1e-9) return toast('庫存不足（目前 ' + fmtN(st.total) + ' ' + m.單位 + '）', 'err');
-  const lsel = $('#issLoc').value, lq = locStockOf(m.物料ID)[lsel];
-  if (q.qty > 0 && lq != null && q.qty > lq + 1e-9 && !(await ask('取料位置庫存不足', { msg: '「' + (lsel || '未指定位置') + '」目前只有 ' + fmtN(lq) + ' ' + m.單位 + '，本次扣料 ' + fmtN(q.qty) + ' ' + m.單位 + '。仍要送出嗎？', ok: '仍要送出' }))) return;
+  // 取料儲位庫存不足時：後端會優先扣所選儲位，不足的自動扣其他儲位（總庫存已於上方檢查）
   if (!wire && ru.usedV) {
     const unIssued = Object.keys(ru.usedV).filter(k => !(num((q.variants || {})[k]) > 0));
     if (unIssued.length) return toast('「' + unIssued.join('、') + '」有填實際使用，但沒有填扣料數', 'err');
@@ -3285,6 +3315,8 @@ PAGES.settings = function () {
       '<h3>角色</h3><p class="muted small">每行一個，例如：辦公室、工地、監造。「管理員」「一般」為固定角色，不用列在這裡。</p>' +
       '<textarea class="inp" style="min-height:100px;max-width:360px" id="ls_角色">' + esc((D.roles || []).filter(r => r !== '管理員' && r !== '一般').join('\n')) + '</textarea>' +
       '<div><button class="btn sm" style="margin-top:6px" onclick="saveList(\'角色\')">儲存角色</button></div>';
+  } else if (t === 'loc') {
+    body = locSettingsHtml();
   } else if (t === 'unit') {
     body = unitSettingsHtml();
   } else if (t === 'legacy') {
@@ -3300,7 +3332,7 @@ PAGES.settings = function () {
       [['人員', D.persons, '人員'], ['大項目', D.categories, '大類（七大類＋吊管支架）'], ['共用文件', D.shareKeys, '可共用的自檢文件（關鍵字）']].map(x => '<div><label>' + x[2] + '</label><textarea class="inp" style="min-height:220px" id="ls_' + x[0] + '">' + esc((x[1] || []).join('\n')) + '</textarea>' +
         '<button class="btn sm" style="margin-top:6px" onclick="saveList(\'' + x[0] + '\')">儲存' + x[0] + '</button></div>').join('') + '</div>';
   }
-  return '<div class="card"><h2>系統設定</h2><div class="tabs">' + [['perm', '頁面權限'], ['user', '帳號管理'], ['list', '下拉清單'], ['unit', '施工單位'], ['legacy', '匯入舊資料']].map(x =>
+  return '<div class="card"><h2>系統設定</h2><div class="tabs">' + [['perm', '頁面權限'], ['user', '帳號管理'], ['list', '下拉清單'], ['loc', '儲位'], ['unit', '施工單位'], ['legacy', '匯入舊資料']].map(x =>
     '<button class="' + (t === x[0] ? 'on' : '') + '" onclick="UI.setTab=\'' + x[0] + '\';render()">' + x[1] + '</button>').join('') + '</div>' + body + '</div>';
 };
 function pageUrl(id) { return location.href.split('#')[0] + '#' + id; }
@@ -3348,6 +3380,35 @@ async function savePerms() {
 /* ---------- 施工單位設定：每個單位的施工人員名單（施工地點登記時勾選當天人員） ---------- */
 let SU = null;
 function suInit() { SU = (D.units || []).map(u => ({ name: u.單位, members: list(u.施工人員).join('\n') })); }
+/** 儲位管理：列出所有儲位與庫存，可改名（改名時一併更新所有紀錄；改成已存在的名稱＝合併） */
+function locSettingsHtml() {
+  const info = {}, g = k => info[k] || (info[k] = { mats: new Set(), stock: 0 });
+  (D.materials || []).forEach(m => { list(m.存放位置).forEach(l => g(l).mats.add(m.物料ID)); });
+  (D.txns || []).forEach(t => { [t.存放位置, t.目的位置].forEach(l => { l = String(l || '').trim(); if (l) g(l); }); });
+  (D.materials || []).forEach(m => { const ls = locStockOf(m.物料ID); Object.keys(ls).forEach(k => { if (k && Math.abs(ls[k]) > 1e-9) { g(k).stock++; g(k).mats.add(m.物料ID); } }); });
+  const ks = Object.keys(info).sort(plCmp);
+  return '<p class="muted small">儲位名稱可在這裡統一修改：物料的存放位置、庫存異動紀錄、領料單的儲位會一併更換。改成「已存在的名稱」＝把兩個儲位合併。</p>' +
+    '<div class="tbl"><table><thead><tr><th>儲位</th><th class="num">有庫存的材料</th><th></th></tr></thead><tbody>' +
+    (ks.length ? ks.map(k => '<tr><td><b>📍 ' + esc(k) + '</b></td><td class="num">' + info[k].stock + ' 項</td><td><button class="btn sm" data-l="' + esc(k) + '" onclick="locRename(this.dataset.l)">✎ 改名</button></td></tr>').join('') : '<tr><td colspan="3" class="empty">目前沒有儲位資料</td></tr>') + '</tbody></table></div>';
+}
+function locRename(from) {
+  openModal('<h2>✎ 儲位改名</h2><p class="muted small">原名稱：<b>' + esc(from) + '</b>。所有物料、庫存紀錄、領料單裡的這個儲位都會改成新名稱。</p>' +
+    '<input type="hidden" id="lrFrom" value="' + esc(from) + '"><label>新名稱</label><input class="inp" id="lrTo" value="' + esc(from) + '">' +
+    '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="lrBtn" onclick="locRenameDo()">確認改名</button></div>');
+  setTimeout(() => { const i = $('#lrTo'); if (i) { i.focus(); i.select(); } }, 50);
+}
+async function locRenameDo() {
+  const from = $('#lrFrom').value, to = $('#lrTo').value.trim();
+  if (!to) return toast('請輸入新名稱', 'err');
+  if (to === from) return toast('新名稱與原名稱相同', 'err');
+  const exists = (D.materials || []).some(m => list(m.存放位置).indexOf(to) >= 0) || (D.txns || []).some(t => t.存放位置 === to || t.目的位置 === to);
+  if (exists && !(await ask('合併儲位？', { msg: '「' + to + '」已存在，「' + from + '」的庫存與紀錄會併入「' + to + '」。', ok: '合併' }))) return;
+  try {
+    const r = await call('renameLoc', { from: from, to: to });
+    if (r && r.__boot) setData(r.__boot);
+    closeModal(); toast('已將「' + from + '」改為「' + to + '」'); render();
+  } catch (e) { toast(e.message, 'err'); }
+}
 function unitSettingsHtml() {
   if (!SU) suInit();
   return '<p class="muted small">設定有哪些施工單位，以及每個單位的施工人員（每行一位）。到「領出／施工 → 施工地點登記」時，先選施工單位，再從這裡的名單勾選當天施工人員。</p>' +
