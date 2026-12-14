@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-14.10';   // 前端版本
+const APP_VER = '2026-12-14.11';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -711,6 +711,7 @@ PAGES.stock = function () {
       '</td><td class="num" data-l="實際庫存"><b style="font-size:16px;' + (st.total <= 0 ? 'color:var(--bad)' : '') + '">' + fmtN(st.total) + '</b> ' + esc(m.單位) +
       (packN(m) && st.total > 0 ? '<br><span class="muted small">＝ ' + esc(packText(m, st.total)) + '（1 ' + esc(m.包裝單位) + ' = ' + fmtN(packN(m)) + ' ' + esc(m.單位) + '）</span>' : '') +
       (vs.length ? '<br>' + vs.map(k => '<span class="chip pri">' + esc(k) + ' ' + fmtN(st.v[k]) + '</span>').join('') : '') +
+      (vs.length && Math.abs(stkResid(m)) > 1e-9 ? '<br><span class="small" style="color:var(--warn)">⚠ 分項合計 ' + fmtN(st.total - stkResid(m)) + '，與總數 ' + fmtN(st.total) + ' 差 ' + fmtN(Math.abs(stkResid(m))) + '</span> <a href="#" class="small" data-id="' + m.物料ID + '" onclick="vGapOpen(this.dataset.id);return false">看差異來源</a>' : '') +
       (isWire(m) ? (lo => Math.abs(lo.total) > 1e-9 ? '<br><span class="small" style="color:var(--warn)">現場餘料 ' + fmtN(lo.total) + ' ' + esc(useUnit(m)) + '</span>' +
         (Object.keys(lo.v).filter(k => Math.abs(lo.v[k]) > 1e-9).length ? '<br>' + Object.keys(lo.v).filter(k => Math.abs(lo.v[k]) > 1e-9).map(k => '<span class="chip warn">' + esc(k) + ' ' + fmtN(lo.v[k]) + esc(useUnit(m)) + '</span>').join('') : '') : '')(leftoverOf(m.物料ID)) : '') +
       '</td><td class="num' + (tr > 1e-9 ? '' : ' nil') + '" data-l="在途">' + (tr > 1e-9 ? '<b style="color:var(--warn)">' + fmtN(tr) + '</b> ' + esc(m.單位) + '<br><span class="muted small">' + openPOs(m.物料ID).length + ' 張請購單</span>' : '<span class="muted">—</span>') +
@@ -775,6 +776,20 @@ const stkV = (m, k) => { const x = ((UI.stk.vc || {})[m.物料ID] || {})[k]; ret
 function stkVDiffs(m) { const st = stockOf(m.物料ID), r = {}; stkVars(m).forEach(k => { const v = stkV(m, k); if (v == null) return; const d = Math.round((v - (st.v[k] || 0)) * 10000) / 10000; if (Math.abs(d) > 1e-9) r[k] = d; }); return r; }
 /** 總庫存與各分項合計的落差（舊紀錄沒記分項時會有）；套用分項盤點時會一併對齊 */
 function stkResid(m) { const st = stockOf(m.物料ID); return Math.round((st.total - Object.keys(st.v).reduce((a, k) => a + (st.v[k] || 0), 0)) * 10000) / 10000; }
+/** 總數與分項合計對不上時，列出造成差額的紀錄（沒記分項、或分項合計與數量不符的異動） */
+function vGapOpen(mid) {
+  const m = IX.mat[mid], rows = [];
+  (IX.tBy[mid] || []).forEach(t => {
+    if (t.類型 === '區域分配' || t.類型 === '移倉') return;
+    const o = pj(t.分項明細), q = num(t.數量), vs = o ? Object.keys(o).reduce((a, k) => a + num(o[k]), 0) : 0;
+    if (Math.abs(q - vs) > 1e-9) rows.push({ t: t, gap: q - vs, why: o ? '分項合計 ' + fmtN(vs) + '，與數量不符' : '沒有記分項' });
+  });
+  const sg = t => (t.類型 === '領出' || t.類型 === '盤虧' || t.類型 === '退貨') ? -1 : 1;
+  openModal('<h2>分項差異來源：' + esc(label(m)) + '</h2><p class="muted small">下列異動的數量沒有（完整）記到顏色分項，所以總數與分項合計不同。做「總盤點」並輸入各分項後，系統會自動對齊。</p>' +
+    '<div class="tbl"><table><thead><tr><th>時間</th><th>類型</th><th class="num">數量</th><th>原因</th><th>備註</th></tr></thead><tbody>' +
+    (rows.length ? rows.map(r => '<tr><td class="small">' + esc(String(r.t.時間).slice(0, 16)) + '</td><td>' + esc(r.t.類型) + '</td><td class="num">' + (sg(r.t) > 0 ? '＋' : '－') + fmtN(r.gap) + '</td><td class="small">' + esc(r.why) + '</td><td class="small">' + esc(r.t.備註 || '') + '</td></tr>').join('') : '<tr><td colspan="5" class="empty">找不到對應紀錄</td></tr>') +
+    '</tbody></table></div><div class="row end" style="margin-top:12px"><button class="btn" onclick="closeModal()">關閉</button></div>', true);
+}
 function stkVEntered(m) { return stkVars(m).some(k => stkV(m, k) != null); }
 function stkDiff(m) {
   if (stkVars(m).length) { if (!stkVEntered(m)) return null; const d = stkVDiffs(m); return Math.round(Object.keys(d).reduce((a, k) => a + d[k], 0) * 10000) / 10000; }
