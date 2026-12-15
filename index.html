@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-15.1';   // 前端版本
+const APP_VER = '2026-12-15.2';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -861,7 +861,7 @@ function stkSame(a) {
 /** 版本比較（格式 YYYY-MM-DD.N） */
 const verLt = (a, b) => { const f = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/); return m ? [+m[1], +m[2], +m[3], +m[4]] : [0, 0, 0, 0]; }, x = f(a), y = f(b); for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
 async function stkApply() {
-  if (verLt(D.version, '2026-12-14.20')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
+  if (verLt(D.version, '2026-12-15.2')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
   const ch = stkChanges(); if (!ch.length) return toast('沒有差異需要調整', 'err');
   const dOf = m => stkVars(m).length ? stkVDiffs(m) : null;
   const up = ch.filter(m => stkDiff(m) > 1e-9).length, dn = ch.filter(m => stkDiff(m) < -1e-9).length;   // 以總數的盤盈虧為準
@@ -1061,6 +1061,7 @@ PAGES.purchase = function () {
     if (!open) return '<div class="card" style="margin:10px 0 0;box-shadow:none;border:1px solid var(--line);padding:12px 16px">' + head + '</div>';
     return '<div class="card" style="margin:10px 0 0;box-shadow:none;border:1px solid var(--line)">' + head + '<div class="row" style="align-items:center;margin-top:6px">' +
       '<div><div class="small muted">請購日期 ' + esc(h.請購日期) + (h.預計到貨日 ? '　需求日期 ' + esc(h.預計到貨日) + (late(h) ? ' <span class="chip bad">已逾期</span>' : '') : '') + '　' + esc(h.請購人 || '') + '　共 ' + ls.length + ' 項</div></div><span class="sp"></span>' +
+      (ls.some(p => p.狀態 === '已到貨') && ls.every(p => p.狀態 === '已到貨' || p.狀態 === '結案' || p.狀態 === '取消') && can('purchase') ? '<button class="btn sm pri" data-k="' + esc(k) + '" onclick="poCloseOrder(this.dataset.k)">✔ 結案</button>' : '') +
       (no ? (h.送簽日期 ? '<span class="chip ok" title="' + esc(h.送簽人 || '') + '">✍ 已送簽 ' + esc(h.送簽日期) + '</span>' + (D.me && D.me.角色 === '管理員' ? '<button class="btn sm" onclick="poUnsign(\'' + esc(no) + '\')">取消送簽</button>' : '')
           : '<button class="btn sm" onclick="poSign(\'' + esc(no) + '\')">✍ 標記已送簽</button>' + (ls.some(p => num(p.已到貨數量) > 0) ? '' : '<button class="btn sm bad" onclick="poDeleteOrder(\'' + esc(no) + '\')">🗑 刪除整張</button>')) +
         '<button class="btn sm" onclick="poOrderForm(\'' + esc(no) + '\')">修改</button><button class="btn sm" onclick="poPreviewOrder(\'' + esc(no) + '\')">👁 預覽</button><button class="btn sm pri" onclick="poExport(\'' + esc(no) + '\')">⬇ 匯出 Excel</button>' : '') + '</div>' +
@@ -1102,12 +1103,19 @@ function poMenu(id) {
   openModal('<h2>請購單</h2><div class="info"><b>' + esc(p.物料名稱) + '</b>　請購 ' + fmtN(p.數量) + '、已到貨 ' + fmtN(p.已到貨數量 || 0) + '　<span class="chip ' + (PO_CHIP[p.狀態] || '') + '">' + esc(p.狀態) + '</span></div>' +
     '<div class="row" style="margin-top:14px;gap:8px">' +
     (PO_OPEN(p) || p.狀態 === '已到貨' ? '<button class="btn" onclick="closeModal();' + (p.請購單號 ? 'poOrderForm(\'' + esc(p.請購單號) + '\')' : 'poForm(\'' + id + '\')') + '">修改</button>' : '') +
-    (PO_OPEN(p) && arrived ? '<button class="btn" onclick="poStatus(\'' + id + '\',\'結案\')">結案（不再等剩餘數量）</button>' : '') +
+    ((PO_OPEN(p) && arrived) || p.狀態 === '已到貨' ? '<button class="btn" onclick="poStatus(\'' + id + '\',\'結案\')">' + (p.狀態 === '已到貨' ? '結案' : '結案（不再等剩餘數量）') + '</button>' : '') +
     (PO_OPEN(p) && !arrived ? '<button class="btn bad" onclick="poStatus(\'' + id + '\',\'取消\')">取消請購</button>' : '') +
     (p.狀態 === '結案' || p.狀態 === '取消' ? '<button class="btn" onclick="poStatus(\'' + id + '\',\'重新開啟\')">重新開啟</button>' : '') +
     (!arrived && !p.送簽日期 ? '<button class="btn bad" onclick="poDelete(\'' + id + '\')">刪除這一項</button>' : '') +
     (p.送簽日期 ? '<span class="small muted" style="align-self:center">已送簽，不能刪除</span>' : '') +
     '<span class="sp"></span><button class="btn" onclick="closeModal()">關閉</button></div>');
+}
+/** 整張請購單都已到貨 → 結案，之後出現在「結案」清單 */
+async function poCloseOrder(k) {
+  const ls = (poOrders()[k] || []).filter(p => p.狀態 === '已到貨'); if (!ls.length) return;
+  const no = ls[0].請購單號 || '（舊單）';
+  if (!(await ask('結案請購單？', { msg: '請購單 ' + no + ' 共 ' + ls.length + ' 項都已到貨，結案後會移到「結案」清單（隨時可在 ⋯ →「重新開啟」還原）。', ok: '結案' }))) return;
+  try { await run('setPurchaseStatus', { ids: ls.map(p => p.請購ID) }); UI.poF = '結案'; toast('請購單 ' + no + ' 已結案'); render(); } catch (e) {}
 }
 async function poStatus(id, st) { try { await run('setPurchaseStatus', { id: id, status: st }); closeModal(); toast('已' + st); } catch (e) {} }
 async function poDelete(id) {
