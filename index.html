@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-15.2';   // 前端版本
+const APP_VER = '2026-12-15.3';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -1042,9 +1042,9 @@ document.addEventListener('compositionend', e => { e.target.__ime = false; e.tar
 PAGES.purchase = function () {
   const f = UI.poF || '未結', q = (UI.poQ || '').trim().toLowerCase();
   const ok = p => (f === '全部' || (f === '未結' ? PO_OPEN(p) : p.狀態 === f)) && (!q || hit((p.請購單號 || '') + ' ' + p.物料名稱 + ' ' + (p.品名規格 || '') + ' ' + (p.備註 || '') + ' ' + (p.請購人 || ''), q));
-  const all = D.purchases || [], cnt = s => all.filter(p => s === '未結' ? PO_OPEN(p) : p.狀態 === s).length;
+  const all = D.purchases || [], G = poOrders(), cnt = s => Object.keys(G).filter(k => G[k].some(p => s === '全部' || (s === '未結' ? PO_OPEN(p) : p.狀態 === s))).length;
   const late = p => PO_OPEN(p) && p.預計到貨日 && p.預計到貨日 < today();
-  const G = poOrders(), keys = Object.keys(G).filter(k => G[k].some(ok))
+  const keys = Object.keys(G).filter(k => G[k].some(ok))
     .sort((a, b) => { const x = G[a][0], y = G[b][0]; return (y.請購日期 + (y.請購單號 || '') + y.登錄時間).localeCompare(x.請購日期 + (x.請購單號 || '') + x.登錄時間); });
   const line = p => {
     const m = IX.mat[p.物料ID], u = esc(m ? m.單位 : ''), pu = p.請購單位 && m && p.請購單位 !== m.單位;
@@ -1070,9 +1070,9 @@ PAGES.purchase = function () {
   return '<div class="card"><div class="row"><h2 style="margin:0">請購管理</h2><span class="sp"></span><button class="btn" onclick="poImportOpen()">⬆ 匯入 Excel 開單</button><button class="btn pri" onclick="poOrderForm()">＋ 開新請購單</button></div>' +
     '<p class="muted small">開請購單（每頁 15 項，超過自動新增第 2 頁）後可直接匯出公司格式的 Excel 送單；單號自動編為 DA-A057-請購日期＋當天流水號。材料到貨時在「材料進場／入庫」選擇對應的請購品項，系統自動累計到貨數量，庫存總覽會同時顯示實際庫存與在途數量。</p>' +
     '<div class="grid2"><input class="inp" id="q_poQ" placeholder="🔍 單號、材料、品名、備註、請購人" value="' + esc(UI.poQ || '') + '" oninput="UI.poQ=this.value;rerenderKeep(this)">' +
-    '<div class="tabs" style="margin:0">' + ['未結', '已到貨', '結案', '取消', '全部'].map(x => '<button class="' + (f === x ? 'on' : '') + '" onclick="UI.poF=\'' + x + '\';render()">' + x + (x !== '全部' ? ' ' + cnt(x) : '') + '</button>').join('') + '</div></div>' +
+    '<div class="tabs" style="margin:0">' + ['未結', '已到貨', '結案', '取消', '全部'].map(x => '<button class="' + (f === x ? 'on' : '') + '" onclick="UI.poF=\'' + x + '\';render()">' + x + ' ' + cnt(x) + '</button>').join('') + '</div></div>' +
     (cards || '<div class="empty" style="margin-top:12px">' + (f === '未結' ? '目前沒有未到貨的請購單' : '沒有符合的請購單') + '</div>') +
-    '<p class="small muted" style="margin-top:10px">「未結」＝請購中＋部分到貨。部分到貨但不再等剩餘數量時，可按 ⋯ →「結案」，在途數量就不再計入。</p></div>';
+    '<p class="small muted" style="margin-top:10px">分頁數字為請購單張數（同一張單的品項狀態不同時，會同時出現在多個分頁）。「未結」＝請購中＋部分到貨。部分到貨但不再等剩餘數量時，可按 ⋯ →「結案」，在途數量就不再計入。</p></div>';
 };
 function poForm(id) {
   const p = id ? (D.purchases || []).find(x => x.請購ID === id) : null, m = p ? IX.mat[p.物料ID] : null;
