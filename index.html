@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-18.2';   // 前端版本
+const APP_VER = '2026-12-18.3';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -420,7 +420,8 @@ function matches(m, q) { q = (q || '').trim().toLowerCase(); return !q || hit(m.
 function allLocations() { return uniq([].concat(...(D.materials || []).map(m => list(m.存放位置)))); }
 /** 單位換算：庫存 → 換算數量（長度、面積、包裝等皆可）→ 總重量（kg） */
 function convQty(m, qty) { return m.換算係數 && m.換算單位 ? num(qty) * num(m.換算係數) : null; }
-function weightOf(m, qty) { if (!num(m.單位重量)) return null; const c = convQty(m, qty); return (c == null ? num(qty) : c) * num(m.單位重量); }
+function weightOf(m, qty) { if (num(m.整支重量) > 0) return num(qty) * num(m.整支重量);   // 有設整支重量：以整支（庫存單位）計，沒有四捨五入誤差
+  if (!num(m.單位重量)) return null; const c = convQty(m, qty); return (c == null ? num(qty) : c) * num(m.單位重量); }
 function convText(m, qty) {
   const c = convQty(m, qty), w = weightOf(m, qty), parts = [];
   if (c != null) parts.push(fmtN(c) + ' ' + m.換算單位);
@@ -920,7 +921,7 @@ function stkSame(a) {
 /** 版本比較（格式 YYYY-MM-DD.N） */
 const verLt = (a, b) => { const f = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/); return m ? [+m[1], +m[2], +m[3], +m[4]] : [0, 0, 0, 0]; }, x = f(a), y = f(b); for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
 async function stkApply() {
-  if (verLt(D.version, '2026-12-18.2')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
+  if (verLt(D.version, '2026-12-18.3')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
   const ch = stkChanges(); if (!ch.length) return toast('沒有差異需要調整', 'err');
   const dOf = m => stkVars(m).length ? stkVDiffs(m) : null;
   const up = ch.filter(m => stkDiff(m) > 1e-9).length, dn = ch.filter(m => stkDiff(m) < -1e-9).length;   // 以總數的盤盈虧為準
@@ -1955,10 +1956,10 @@ function billStat(m) {
 }
 /** 吊管支架：請款單位是重量（kg），合約上限＝大項目合約總重量（未設就用各項合約＋工聯單數量×單位重量加總） */
 function billStatW(cat) {
-  const ms = (D.materials || []).filter(m => grp(m) === cat); let E = 0, B = 0, cap = catWeight(cat), cap2 = 0;
+  const ms = (D.materials || []).filter(m => grp(m) === cat); let E = 0, B = 0, cap = catWeight(cat), cap2 = 0; const wo = catWoW(cat);
   ms.forEach(m => { cap2 += totQty(m) * num(m.單位重量);
     batchesTracked(m.物料ID).forEach(b => { if (stageOf(b) === '已完成') E += weightOf(m, b.數量) || 0; billsOf(b).forEach(x => B += billW(m, x)); }); });
-  cap = cap || cap2;
+  cap = (cap || cap2) + wo;   // 合約總重量（或各項加總）＋ 尚未併入的工聯單重量
   return { E: E, B: B, U: Math.max(0, E - B), cap: cap, C: cap > 0 ? Math.max(0, Math.min(E, cap) - B) : null, u: 'kg' };
 }
 const billStatTxt = st => '<span class="small muted">進場（自檢完成）<b>' + fmtN(Math.round(st.E * 100) / 100) + '</b>・合約可請款 <b style="color:#127a43">' + (st.C == null ? '不限' : fmtN(Math.round(st.C * 100) / 100)) + '</b>・尚未請款 <b>' + fmtN(Math.round(st.U * 100) / 100) + '</b> ' + esc(st.u) + '</span>';
@@ -2115,10 +2116,10 @@ PAGES.progress = function () {
   const inCat = c => matsSorted(m => grp(m) === c && typeOf(m) === '主材');   // 施工進度只看主材
   // 吊管支架：所有料件換算成重量（kg）後加總，進度＝已施工總重 ÷ 合約總重
   const wInfo = c => { const ms0 = inCat(c), ok = ms0.filter(m => totQty(m) > 0 && num(m.單位重量) > 0);
-    let cw = ok.reduce((a, m) => a + totQty(m) * num(m.單位重量), 0); const cfgW = c === WCAT ? catWeight(c) : 0, auto = cw; if (cfgW > 0) cw = cfgW; let bw = ok.reduce((a, m) => a + builtOf(m.物料ID) * num(m.單位重量), 0);
+    let cw = ok.reduce((a, m) => a + totQty(m) * num(m.單位重量), 0); const cfgW = c === WCAT ? catWeight(c) : 0, auto = cw; if (cfgW > 0) cw = cfgW; const woW = c === WCAT ? catWoW(c) : 0; cw += woW; let bw = ok.reduce((a, m) => a + builtOf(m.物料ID) * num(m.單位重量), 0);
     let sysW = bw, alW = 0;
     if (c === WCAT) { sysW = ms0.reduce((x, m) => x + (usedWeight(m, builtOf(m.物料ID)) || 0), 0); alW = wallocSum(); bw = sysW + alW; }   // 已施工重量＝系統扣料換算總重量（吊管支架全部料件）＋補登總重量
-    return { n: ok.length, cw: cw, auto: auto, set: cfgW > 0, bw: bw, sysW: sysW, alW: alW, p: cw > 0 ? bw / cw * 100 : null, miss: ms0.filter(m => totQty(m) > 0 && !(num(m.單位重量) > 0)).length }; };
+    return { n: ok.length, cw: cw, woW: woW, auto: auto, set: cfgW > 0, bw: bw, sysW: sysW, alW: alW, p: cw > 0 ? bw / cw * 100 : null, miss: ms0.filter(m => totQty(m) > 0 && !(num(m.單位重量) > 0)).length }; };
   const stat = c => {
     if (c === WCAT) { const W = wInfo(c); return { n: W.n, avg: W.p, done: W.p !== null && W.p >= 100 ? W.n : 0, W: W }; }
     const ps = inCat(c).map(progOf).filter(x => x.p !== null);
@@ -2159,22 +2160,34 @@ PAGES.progress = function () {
   const head = '<thead><tr><th>合約項目</th><th class="num">合約數量</th><th class="num">工聯單數量</th><th class="num">已進場</th><th class="num">已施工</th><th class="num">剩餘</th><th>進度</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
   h += '<div class="card"><h2 style="margin-top:0">' + (q ? '搜尋結果' : esc(catLabel(c))) + '</h2>' +
     (W ? '<div class="pg-all" style="margin:10px 0"><div><div class="small muted">吊管支架總重進度（所有料件換算後加總）</div><div class="pg-big">' + pctTxt(W.p) + '</div>' +
-      '<div class="small">已施工 <b>' + kg(W.bw) + '</b> ／ 合約 <b>' + kg(W.cw) + '</b> <span class="muted">（系統扣料換算 ' + kg(W.sysW) + ' ＋ 補登 ' + kg(W.alW) + '）</span>' + (W.set ? ' <span class="chip pri">已設定合約總重</span>' : W.cw ? ' <span class="chip">依各料件合約數量加總</span>' : '') + (canSet ? ' <a href="#" onclick="setCatW(\'' + esc(c) + '\');return false">⚙ 設定合約總重量</a>' : '') + '　' + (W.cw - W.bw >= 0 ? '剩餘 ' + kg(W.cw - W.bw) : '<span style="color:var(--bad)">超出 ' + kg(W.bw - W.cw) + '</span>') + '</div>' +
+      '<div class="small">已施工 <b>' + kg(W.bw) + '</b> ／ 合約 <b>' + kg(W.cw) + '</b>' + (W.woW ? ' <span class="muted">（含工聯單 ' + kg(W.woW) + '）</span>' : '') + ' <span class="muted">（系統扣料換算 ' + kg(W.sysW) + ' ＋ 補登 ' + kg(W.alW) + '）</span>' + (W.set ? ' <span class="chip pri">已設定合約總重</span>' : W.cw ? ' <span class="chip">依各料件合約數量加總</span>' : '') + (canSet ? ' <a href="#" onclick="setCatW(\'' + esc(c) + '\');return false">⚙ 設定合約總重量</a>' : '') + '　' + (W.cw - W.bw >= 0 ? '剩餘 ' + kg(W.cw - W.bw) : '<span style="color:var(--bad)">超出 ' + kg(W.bw - W.cw) + '</span>') + '</div>' +
       (W.miss ? '<div class="small" style="color:var(--bad)">有 ' + W.miss + ' 項已設合約數量但缺「單位重量」，未納入總重，請到材料管理補上</div>' : '') + '</div>' + progBar(W.p, true) + '</div>' : '') +
     (withC.length ? '<div class="tbl"><table class="pgt">' + (W ? headW : head) + '<tbody>' + withC.map(W ? rowW : row).join('') + '</tbody></table></div>' : '<div class="empty">' + (ms.length ? '這個大類的材料還沒有設定合約數量' : '沒有材料') + '</div>') +
     (noC.length ? '<details style="margin-top:12px"' + (withC.length ? '' : ' open') + '><summary class="small" style="cursor:pointer">未設定合約數量的材料（' + noC.length + ' 項）' + (canSet ? '— 按「設定」填入合約數量後即可計算進度' : '') + '</summary>' +
       '<div class="tbl"><table class="pgt">' + (W ? headW : head) + '<tbody>' + noC.map(W ? rowW : row).join('') + '</tbody></table></div></details>' : '') + '</div>';
   return h;
 };
+let CW = [];
 function setCatW(cat) {
-  const cur = catWeight(cat), W = null;
-  openModal('<h2>' + esc(catLabel(cat)) + '　合約總重量</h2><p class="small muted">設定整個大項目的合約總重量（kg），施工進度會以這個數字為 100%，不必逐項設定合約數量與單位重量。留空並儲存＝清除，改回依各料件加總。</p>' +
-    '<div class="row"><input class="inp" style="width:180px;text-align:right" type="number" step="any" min="0" inputmode="decimal" id="cwIn" value="' + esc(cur || '') + '"><span>kg</span></div>' +
+  CW = catWoAll(cat).map(x => ({ no: x.no || '', qty: num(x.qty) || '', merged: x.merged || '' }));
+  openModal('<h2>' + esc(catLabel(cat)) + '　合約總重量</h2><p class="small muted">此大項目所有主材加總的合約總重量（kg），施工進度與請款都以重量計，不必逐項設定合約數量。留空並儲存＝清除，改回依各料件加總。</p>' +
+    '<div class="row"><input class="inp" style="width:180px;text-align:right" type="number" step="any" min="0" inputmode="decimal" id="cwIn" value="' + esc(catWeight(cat) || '') + '"><span>kg</span></div>' +
+    '<label style="margin-top:12px">工聯單新增重量（每張單一筆）</label><div id="cwWo"></div><button class="btn sm" type="button" onclick="CW.push({no:\'\',qty:\'\',merged:\'\'});cwDraw()">＋ 新增一張工聯單</button>' +
     '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" onclick="setCatWDo(\'' + esc(cat) + '\')">儲存</button></div>');
-  setTimeout(() => { const x = $('#cwIn'); if (x) x.focus(); }, 30);
+  cwDraw(); setTimeout(() => { const x = $('#cwIn'); if (x) x.focus(); }, 30);
 }
+function cwDraw() {
+  const b = $('#cwWo'); if (!b) return;
+  b.innerHTML = CW.map((x, i) => x.merged ? '<div class="row" style="gap:6px;margin-bottom:6px;flex-wrap:nowrap;align-items:center;opacity:.75"><span class="chip ok">已併入合約 ' + esc(x.merged) + '</span><span style="flex:1;min-width:0">' + esc(x.no) + '</span><b>' + fmtN(num(x.qty)) + '</b><span class="small">kg</span><button class="btn sm" type="button" onclick="cwUnmerge(' + i + ')">還原</button></div>' :
+    '<div class="row" style="gap:6px;margin-bottom:6px;flex-wrap:nowrap"><input class="inp" style="flex:1;min-width:0" placeholder="工聯單單號" value="' + esc(x.no) + '" oninput="CW[' + i + '].no=this.value"><input class="inp" style="width:100px;text-align:right" type="number" step="any" min="0" inputmode="decimal" placeholder="重量" value="' + esc(x.qty) + '" oninput="CW[' + i + '].qty=this.value"><span class="small">kg</span>' +
+    '<button class="btn sm" type="button" onclick="cwMerge(' + i + ')">併入合約</button><button class="btn sm bad" type="button" onclick="CW.splice(' + i + ',1);cwDraw()">×</button></div>').join('');
+}
+function cwMerge(i) { const x = CW[i], q = num(x.qty); if (!String(x.no || '').trim()) return toast('請先填工聯單單號', 'err'); if (!(q > 0)) return toast('這張工聯單還沒填重量', 'err');
+  const e = $('#cwIn'); e.value = Math.round((num(e.value) + q) * 10000) / 10000; x.merged = today(); cwDraw(); toast('已併入合約總重量，記得按儲存'); }
+function cwUnmerge(i) { const x = CW[i], e = $('#cwIn'); e.value = Math.max(0, Math.round((num(e.value) - num(x.qty)) * 10000) / 10000) || ''; x.merged = ''; cwDraw(); }
 async function setCatWDo(cat) {
-  try { await run('setCatWeight', { cat: cat, weight: $('#cwIn').value }); closeModal(); toast('已更新合約總重量'); render(); } catch (e) { }
+  if (CW.some(x => !String(x.no || '').trim())) return toast('工聯單要填單號', 'err');
+  try { await run('setCatWeight', { cat: cat, weight: $('#cwIn').value, wo: CW.map(x => ({ no: String(x.no).trim(), qty: num(x.qty), merged: x.merged || '' })) }); closeModal(); toast('已更新合約總重量'); render(); } catch (e) { }
 }
 function setCq(mid) {
   const m = IX.mat[mid], P = progOf(m);
@@ -2678,6 +2691,9 @@ PAGES.record = function () {
 };
 /** 大項目手動設定的合約總重量（kg）；0＝未設定 */
 const catWeight = c => num(((D.catcfg || []).find(r => r.大項目 === c) || {}).合約總重量);
+/** 大項目（吊管支架）的工聯單新增重量（kg）：[{no, qty, merged}]；尚未併入合約的才另計 */
+const catWoAll = c => { const a = pj(((D.catcfg || []).find(r => r.大項目 === c) || {}).工聯單明細); return Array.isArray(a) ? a.filter(x => x && (x.no || num(x.qty) > 0)) : []; };
+const catWoW = c => catWoAll(c).filter(x => !x.merged).reduce((a, x) => a + num(x.qty), 0);
 /** 吊管吊架補登總重量（kg） */
 const wallocs = () => (D.walloc || []).slice().sort((a, b) => String(b.日期 || b.時間).localeCompare(String(a.日期 || a.時間)));
 const wallocSum = () => (D.walloc || []).reduce((a, r) => a + num(r.重量), 0);
@@ -3088,6 +3104,7 @@ function openMaterialForm(id) {
     '<input class="inp" style="width:110px" id="mfCu" placeholder="如 m" value="' + v('換算單位') + '"><span class="small muted">例：1 捆 = 100 m、1 支 = 3 m</span></div>' +
     '<label>最小包裝（選填）</label><div class="row"><span>1</span><input class="inp" style="width:110px" id="mfPu" placeholder="如 包、盒" value="' + v('包裝單位') + '"><span>＝</span>' +
     '<input class="inp" style="width:110px" type="number" step="any" min="0" id="mfPn" value="' + v('包裝數量') + '"><span id="mfPl">' + esc(m ? m.單位 : '單位') + '</span><span class="small muted">例：1 包 = 50 pcs。入庫、領出、請購可直接用包數輸入，庫存會顯示幾包又幾個</span></div>' +
+    '<label>每支（每 1 庫存單位）整支重量（選填，請款以整支計重；例：全牙螺桿 3m/支＝1.27）</label><div class="row"><input class="inp" style="width:110px" type="number" step="any" id="mfWP" value="' + v('整支重量') + '"><span>kg ／ 1 ' + esc(v('單位') || '單位') + '</span></div>' +
     '<label>單位重量（選填，用來算總重量）</label><div class="row"><span id="mfWl">1 單位 ＝</span><input class="inp" style="width:110px" type="number" step="any" id="mfW" value="' + v('單位重量') + '"><span>kg</span>' +
     '<span class="small muted">例：牙條 1 m = 0.43 kg；有設單位換算時，以換算單位計</span></div>' +
     '<label class="chk"><input type="checkbox" id="mfWire"' + (m && m.線束類 === '是' ? ' checked' : '') + '> 線束類（絞線、電纜等）：施工時扣料選填，可使用現場餘料湊長度</label>' +
@@ -3178,7 +3195,7 @@ function mfPayload() {
   if ($('#mfVarIn').value.trim()) mfAdd('vars', 'mfVarIn');
   if ($('#mfAliasIn').value.trim()) mfAdd('alias', 'mfAliasIn');
   return { 物料ID: MF.id, 名稱: $('#mfName').value, 規格: $('#mfSpec').value, 單位: selVal('mfUnit'), 類型: mfType(), 大項目: $('#mfCat').value,
-    換算係數: $('#mfCf').value, 換算單位: $('#mfCu').value, 包裝單位: $('#mfPu').value.trim(), 包裝數量: $('#mfPn').value, 單位重量: $('#mfW').value, 線束類: $('#mfWire').checked, 存放位置: MF.locs, 分項: MF.vars, 別名: MF.alias, 照片: MF.photos.slice(),
+    換算係數: $('#mfCf').value, 換算單位: $('#mfCu').value, 包裝單位: $('#mfPu').value.trim(), 包裝數量: $('#mfPn').value, 單位重量: $('#mfW').value, 整支重量: $('#mfWP') ? $('#mfWP').value : '', 線束類: $('#mfWire').checked, 存放位置: MF.locs, 分項: MF.vars, 別名: MF.alias, 照片: MF.photos.slice(),
     初始數量: MF.vars.length ? 0 : num(MF.init['']), 初始分項: MF.vars.length ? MF.vars.reduce((o, k) => { if (num(MF.init[k]) > 0) o[k] = num(MF.init[k]); return o; }, {}) : null,
     需自檢: $('#mfInsp').checked, 供應商: $('#mfSup').value, 購買流程: $('#mfFlow').value, 合約項目: $('#mfCt').value.trim(), 合約數量: $('#mfCq').value, 工聯單明細: MF.wo.map(x => ({ no: String(x.no || '').trim(), qty: num(x.qty), merged: x.merged || '' })), 備註: $('#mfNote').value };
 }
