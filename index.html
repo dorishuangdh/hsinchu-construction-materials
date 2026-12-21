@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-21.4';   // 前端版本
+const APP_VER = '2026-12-21.7';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -943,7 +943,7 @@ function stkSame(a) {
 /** 版本比較（格式 YYYY-MM-DD.N） */
 const verLt = (a, b) => { const f = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/); return m ? [+m[1], +m[2], +m[3], +m[4]] : [0, 0, 0, 0]; }, x = f(a), y = f(b); for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
 async function stkApply() {
-  if (verLt(D.version, '2026-12-21.4')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
+  if (verLt(D.version, '2026-12-21.5')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
   const ch = stkChanges(); if (!ch.length) return toast('沒有差異需要調整', 'err');
   const dOf = m => stkVars(m).length ? stkVDiffs(m) : null;
   const up = ch.filter(m => stkDiff(m) > 1e-9).length, dn = ch.filter(m => stkDiff(m) < -1e-9).length;   // 以總數的盤盈虧為準
@@ -1168,7 +1168,8 @@ function retOpen(ids) {
       '<div class="row" style="gap:8px;align-items:center"><span class="small muted">退回</span><input class="inp" id="retQ' + i + '" type="number" step="any" min="0" inputmode="decimal" style="width:100px;text-align:right" value="' + r.rem + '"><span class="small">' + esc(r.m.單位) + '</span>' +
       '<span class="small muted" style="margin-left:6px">儲位</span><input class="inp" id="retL' + i + '" list="retLocs" style="flex:1;min-width:110px" value="' + esc(retLocOf(r.t)) + '"></div>' +
       '<div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">現場扣除</span><input class="inp" id="retD' + i + '" type="number" step="any" min="0" inputmode="decimal" style="width:100px;text-align:right" placeholder="0"><span class="small"><b>' + esc(uu) + '</b></span>' +
-      '<select class="inp" id="retR' + i + '" style="flex:1;min-width:110px">' + DED_REASONS.map(x => '<option>' + esc(x) + '</option>').join('') + '</select></div></div>'; }).join('');
+      '<select class="inp" id="retR' + i + '" style="flex:1;min-width:110px">' + DED_REASONS.map(x => '<option>' + esc(x) + '</option>').join('') + '</select></div>' +
+      '<div style="margin-top:6px"><span class="small muted">現場扣除要登記施工地點（有填扣除數量時必填）</span>' + placeInput({ id: 'retP' + i, stack: true }) + '</div></div>'; }).join('');
   openModal('<h2>餘料處理</h2><div class="small muted">以下料件實際用量少於扣料量。可把餘料退回庫存（修改數量與儲位，填 0 ＝先不退）；不退回庫存、已在現場用掉或留用的，填「現場扣除」數量並選原因（不影響庫存，餘料就從待退回扣除）。沒處理的餘料可到「施工地點登記 → 餘料待退回」再處理。</div>' + rows +
     '<datalist id="retLocs">' + allLocations().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
     '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">先不處理</button><button class="btn pri" id="retBtn" onclick="retDo()">確認</button></div>');
@@ -1178,6 +1179,7 @@ async function retDo() {
   for (let i = 0; i < RETS.length; i++) {
     const r = RETS[i], q = num($('#retQ' + i).value), d = Math.round(num($('#retD' + i).value) / r.f * 10000) / 10000, loc = $('#retL' + i).value.trim();
     if (!(q > 0) && !(d > 0)) continue;
+    if (d > 0 && !($('#retP' + i).value || '').trim()) return toast('「' + label(r.m) + '」現場扣除請登記施工地點', 'err');
     if (q + d > r.rem + 1e-9) return toast('「' + label(r.m) + '」退回加現場扣除最多 ' + fmtN(r.rem) + ' ' + r.m.單位 + '（＝' + fmtN(Math.round(r.rem * r.f * 10000) / 10000) + ' ' + useUnit(r.m) + '）', 'err');
     const split = x => {   // 有顏色分項：依各顏色餘料比例分配，最後一色吃掉尾差
       if (!r.lv) return undefined;
@@ -1186,7 +1188,7 @@ async function retDo() {
     if (q > 0) jobs.push({ txnId: r.t.異動ID, qty: q, loc: loc, variants: split(q) });
     if (d > 0) {   // 顏色分項：退回與扣除各按比例，扣除的顏色量以「剩下的比例」計，避免超過
       let v = split(d); if (v && q > 0) { const rest = {}; Object.keys(r.lv).forEach(k => rest[k] = Math.max(0, r.lv[k] - (jobs[jobs.length - 1].variants[k] || 0))); const ks = Object.keys(rest).filter(k => rest[k] > 1e-9), tot = ks.reduce((a, k) => a + rest[k], 0); v = {}; let used = 0; ks.forEach((k, j) => { const y = j === ks.length - 1 ? Math.round((d - used) * 10000) / 10000 : Math.round(d * rest[k] / tot * 10000) / 10000; used += y; if (y > 0) v[k] = y; }); }
-      deds.push({ txnId: r.t.異動ID, qty: d, reason: $('#retR' + i).value, variants: v }); }
+      deds.push({ txnId: r.t.異動ID, qty: d, reason: $('#retR' + i).value, place: $('#retP' + i).value.trim(), variants: v }); }
   }
   if (!jobs.length && !deds.length) { closeModal(); return; }
   $('#retBtn').disabled = true;
@@ -1202,8 +1204,8 @@ async function delLeftDed(id) {
 }
 function dedHtml() {
   const L = (D.leftDeds || []).slice().sort((a, b) => String(b.時間).localeCompare(String(a.時間))).slice(0, 30); if (!L.length) return '';
-  return '<h3 style="margin:16px 0 6px">餘料現場扣除紀錄</h3><div class="tbl"><table><thead><tr><th>日期</th><th>材料</th><th class="num">扣除</th><th>原因</th><th>登記人</th><th></th></tr></thead><tbody>' + L.map(d => { const m = IX.mat[d.物料ID];
-    return '<tr><td class="small">' + esc(d.日期) + (d.領料單號 ? '<br><span class="muted">' + esc(d.領料單號) + '</span>' : '') + '</td><td>' + esc(m ? label(m) : d.物料名稱) + '</td><td class="num">' + (m ? fmtN(Math.round(num(d.數量) * useFactor(m) * 10000) / 10000) + ' ' + esc(useUnit(m)) : fmtN(d.數量)) + '</td><td class="small">' + esc(d.原因) + '</td><td class="small">' + esc(d.人員) + '</td><td><button class="btn sm" onclick="delLeftDed(\'' + d.紀錄ID + '\')">取消</button></td></tr>'; }).join('') + '</tbody></table></div>';
+  return '<h3 style="margin:16px 0 6px">餘料現場扣除紀錄</h3><div class="tbl"><table><thead><tr><th>日期</th><th>材料</th><th class="num">扣除</th><th>施工地點</th><th>原因</th><th>登記人</th><th></th></tr></thead><tbody>' + L.map(d => { const m = IX.mat[d.物料ID];
+    return '<tr><td class="small">' + esc(d.日期) + (d.領料單號 ? '<br><span class="muted">' + esc(d.領料單號) + '</span>' : '') + '</td><td>' + esc(m ? label(m) : d.物料名稱) + '</td><td class="num">' + (m ? fmtN(Math.round(num(d.數量) * useFactor(m) * 10000) / 10000) + ' ' + esc(useUnit(m)) : fmtN(d.數量)) + '</td><td class="small">' + esc(d.施工地點 || '—') + '</td><td class="small">' + esc(d.原因) + (d.施工地點 ? '<br><span class="muted">' + esc(d.施工地點) + '</span>' : '') + '</td><td class="small">' + esc(d.人員) + '</td><td><button class="btn sm" onclick="delLeftDed(\'' + d.紀錄ID + '\')">取消</button></td></tr>'; }).join('') + '</tbody></table></div>';
 }
 function retFlush() { const ids = RET_Q.splice(0); if (ids.length) retOpen(ids); }
 /** 餘料待退回：同一種材料的餘料累計成一個總數（施工單位），點開可看是哪幾次領料剩下的 */
@@ -1226,7 +1228,7 @@ function rpOpen(mid, mode) {
   const g = leftGroups('').find(x => x.m.物料ID === mid); if (!g) return; const m = g.m, f = useFactor(m), uu = esc(useUnit(m)); RP = { mid: mid, mode: mode, g: g, place: '' }; USE.unit = ''; USE.workers = [];
   const max = mode === 'use' ? g.avail : g.tot, mx = Math.round(max * f * 10000) / 10000;
   openModal('<h2>' + (mode === 'ret' ? '餘料退回庫存' : mode === 'ded' ? '餘料現場扣除' : '餘料登記施工') + '：' + esc(label(m)) + '</h2><div class="small muted">餘料累計 <b>' + fmtN(Math.round(g.tot * f * 10000) / 10000) + ' ' + uu + '</b>' + (mode === 'use' ? '，可登記 <b>' + fmtN(mx) + ' ' + uu + '</b>' : '') + '。依領料時間由舊到新扣。</div>' +
-    (mode === 'use' ? '<label>施工地點</label><div id="rpPlace">' + placeInput({ stack: true, val: '', oninput: 'RP.place=this.value' }) + '</div>' : '') +
+    ((mode === 'use' || mode === 'ded') ? '<label>施工地點' + (mode === 'ded' ? '（現場扣除需登記）' : '') + '</label><div id="rpPlace">' + placeInput({ stack: true, val: '', oninput: 'RP.place=this.value' }) + '</div>' : '') +
     '<label>' + (mode === 'use' ? '實際施工量' : mode === 'ded' ? '扣除數量' : '退回數量') + '（' + (mode === 'ret' ? esc(m.單位) : uu) + '）</label><input class="inp" id="rpQ" type="number" step="any" min="0" inputmode="decimal" value="' + (mode === 'ret' ? Math.round(g.tot * 10000) / 10000 : mx) + '">' +
     (mode === 'ret' ? '<label>退回儲位</label><input class="inp" id="rpL" list="retLocs" value="' + esc(retLocOf(g.rs[0].t)) + '"><datalist id="retLocs">' + allLocations().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' : '') +
     (mode === 'ded' ? '<label>原因</label><select class="inp" id="rpR">' + DED_REASONS.map(x => '<option>' + esc(x) + '</option>').join('') + '</select>' : '') +
@@ -1239,6 +1241,7 @@ async function rpDo() {
   if (!(v > 0)) return toast('請填數量', 'err');
   let need = mode === 'ret' ? v : Math.round(v / f * 10000) / 10000;   // 庫存單位
   const cap = mode === 'use' ? g.avail : g.tot; if (need > cap + 1e-6) return toast('超過餘料累計：最多 ' + fmtN(Math.round(cap * f * 10000) / 10000) + ' ' + useUnit(m), 'err');
+  if (mode === 'ded' && (!RP.place || !RP.place.trim())) return toast('現場扣除請登記施工地點', 'err');
   if (mode === 'use') { if (!RP.place || !RP.place.trim()) return toast('請填施工地點', 'err'); if (!USE.unit) return toast('請選擇施工單位', 'err'); }
   const jobs = [];
   for (const r of g.rs) { if (need < 1e-9) break; const room = mode === 'use' ? (r.t.領料單號 ? availLeft(r.t) : 0) : r.rem, take = Math.min(room, need); if (take < 1e-9) continue; need = Math.round((need - take) * 10000) / 10000; jobs.push({ r: r, take: Math.round(take * 10000) / 10000 }); }
@@ -1248,7 +1251,7 @@ async function rpDo() {
     let last;
     for (const j of jobs) {
       if (mode === 'ret') last = await call('returnLeft', { txnId: j.r.t.異動ID, qty: j.take, loc: loc, variants: lvSplit(j.r.lv, j.take), date: date, note: note });
-      else if (mode === 'ded') last = await call('deductLeft', { txnId: j.r.t.異動ID, qty: j.take, reason: reason, variants: lvSplit(j.r.lv, j.take), date: date, note: note });
+      else if (mode === 'ded') last = await call('deductLeft', { txnId: j.r.t.異動ID, qty: j.take, reason: reason, place: RP.place.trim(), variants: lvSplit(j.r.lv, j.take), date: date, note: note });
       else last = await call('addUsage', { txnId: j.r.t.異動ID, place: RP.place.trim(), qty: j.take, actual: (f !== 1 || useUnit(m) !== m.單位) ? Math.round(j.take * f * 10000) / 10000 : 0, date: date, note: note || '餘料再施工', unit: USE.unit, workers: USE.workers });
     }
     if (last && last.__boot) setData(last.__boot); closeModal(); toast(mode === 'ret' ? '已退回庫存' : mode === 'ded' ? '已現場扣除' : '已登記施工，餘料同步扣除'); render();
@@ -2371,11 +2374,12 @@ function issueSingle() {
     '<label>物料</label>' + matPicker('issMat', 'issChange', m => stockOf(m.物料ID).total > 1e-9 || (isWire(m) && leftoverOf(m.物料ID).total > 1e-9)) + '<div id="issBody"></div></div>';
 }
 PAGES.issue = function () {
-  const t = UI.issTab === 'slip' ? 'slip' : UI.issTab === 'use' ? 'use' : UI.issTab === 'calc' ? 'calc' : 'one';
+  const t = UI.issTab === 'slip' ? 'slip' : UI.issTab === 'use' ? 'use' : UI.issTab === 'calc' ? 'calc' : UI.issTab === 'hist' ? 'hist' : 'one';
   return '<div class="tabs" style="margin-bottom:10px"><button class="' + (t === 'one' ? 'on' : '') + '" onclick="UI.issTab=\'one\';render()">系統領出</button>' +
     '<button class="' + (t === 'slip' ? 'on' : '') + '" onclick="UI.issTab=\'slip\';render()">📝 新增領料單（簽名）</button>' +
     '<button class="' + (t === 'use' ? 'on' : '') + '" onclick="UI.issTab=\'use\';render()">📍 施工地點登記</button>' +
-    '<button class="' + (t === 'calc' ? 'on' : '') + '" onclick="UI.issTab=\'calc\';render()">🧮 工程計算</button></div>' + (t === 'slip' ? slipView() : t === 'use' ? usageView() : t === 'calc' ? calcView() : issueSingle());
+    '<button class="' + (t === 'calc' ? 'on' : '') + '" onclick="UI.issTab=\'calc\';render()">🧮 工程計算</button>' +
+    '<button class="' + (t === 'hist' ? 'on' : '') + '" onclick="UI.issTab=\'hist\';render()">📄 領料單紀錄</button></div>' + (t === 'slip' ? slipView() : t === 'use' ? usageView() : t === 'calc' ? calcView() : t === 'hist' ? slipHistView() : issueSingle());
 };
 /* ---------- 工程計算：吊管吊架主材料，只輸入米數（M），換算重量並統計總重量（純試算，不寫入資料）。
    單位重量固定寫在這裡（CALC_ITEMS.rate），要調整請改程式；1 支 = 3 M ---------- */
@@ -2432,9 +2436,9 @@ function slipView() {
     '<div><label>領料人' + (isAdmin() ? ' <span class="muted small" style="font-weight:400">（管理員可選）</span>' : '') + '</label>' + slipPersonField() + '</div></div>' +
     '<label>備註</label><input class="inp" value="' + esc(S.note) + '" oninput="UI.slip.note=this.value">' +
     '<label style="margin-top:12px">領料人簽名 <span class="muted small" style="font-weight:400">用手指或滑鼠在框內簽名</span></label>' +
-    '<div style="border:2px dashed var(--line);border-radius:10px;background:#fff;position:relative"><canvas id="slipPad" width="700" height="260" style="width:100%;height:160px;touch-action:pan-y;display:block;border-radius:10px;cursor:not-allowed"></canvas>' +
-    '<span id="slipPh" class="muted" style="position:absolute;left:12px;top:10px;pointer-events:none;font-size:13px">✍ 請先按右下角「開始簽名」再簽名</span></div>' +
-    '<div class="row" style="margin-top:6px;gap:8px"><button class="btn sm" type="button" onclick="slipPadClear()">清除重簽</button><span class="sp"></span><button class="btn sm" id="slipSignBtn" type="button" onclick="slipSignToggle()">✍ 開始簽名（滑過就留字跡）</button></div>' +
+    '<div style="border:2px dashed var(--line);border-radius:10px;background:#fff;position:relative"><canvas id="slipPad" width="700" height="490" style="width:100%;height:273px;touch-action:none;display:block;border-radius:10px;cursor:crosshair"></canvas>' +
+    '<span id="slipPh" class="muted" style="position:absolute;left:12px;top:10px;pointer-events:none;font-size:13px">✍ 請在框內簽名</span></div>' +
+    '<div class="row" style="margin-top:6px;gap:8px"><button class="btn sm" type="button" onclick="slipPadClear()">清除重簽</button></div>' +
     '<button class="btn pri big" id="slipBtn" style="margin-top:10px" onclick="slipSubmit()">確認領料並送出</button></div>' +
     '<div class="card"><h2>最近的領料單</h2>' + (hist.length ? '<div class="tbl"><table><thead><tr><th>單號</th><th>日期</th><th>領料人</th><th class="num">品項</th><th>儲位</th><th></th></tr></thead><tbody>' +
       hist.map(h => { let n = 0; try { n = JSON.parse(h.明細 || '[]').length; } catch (e) {}
@@ -2499,7 +2503,7 @@ function slipPadInit() {
   const ctx = c.getContext('2d'); ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
   const S = slipSt(), ph = $('#slipPh');
   if (S.sig) { const im = new Image(); im.onload = () => { ctx.drawImage(im, 0, 0, c.width, c.height); if (ph) ph.style.display = 'none'; }; im.src = S.sig; }
-  let down = false, last = null; UI.signOn = false; slipSignBtn();
+  let down = false, last = null; UI.signOn = true; slipSignBtn();
   const pt = e => { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) * c.width / r.width, y: (e.clientY - r.top) * c.height / r.height }; };
   const seg = e => { const p = pt(e); if (last) { ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); } else { ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, 7); ctx.fillStyle = '#111'; ctx.fill(); } last = p; if (ph) ph.style.display = 'none'; };
   const save = () => { S.sig = ctx.getImageData(0, 0, c.width, c.height).data.some(v => v) ? slipSigData(c) : ''; };
@@ -2551,6 +2555,19 @@ async function slipOpen(no) {
   } catch (e) { const bx = $('#slipSigBox'); if (bx) bx.textContent = '簽名讀取失敗'; }
 }
 const SLIPSIG = {};
+/** 領料單紀錄：全部歷史領料單（含簽名），可搜尋、篩日期，點開看明細與簽名、列印 */
+function slipHistView() {
+  const q = (UI.shQ || '').trim(), d1 = UI.shFrom || '', d2 = UI.shTo || '';
+  const all = (D.slips || []).slice().sort((a, b) => String(b.時間).localeCompare(String(a.時間)));
+  const L = all.filter(h => (!d1 || h.日期 >= d1) && (!d2 || h.日期 <= d2) && (!q || hit([h.單號, h.領料人, h.工地, h.施工地點, h.儲位, h.備註, h.明細].join(' '), q)));
+  return '<div class="card"><h2>領料單紀錄</h2><p class="muted small" style="margin-top:-6px">所有已送出的領料單（含簽名）。點「查看」可看明細與簽名，也可列印。</p>' +
+    '<div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap"><input class="inp" style="flex:1;min-width:160px" id="q_shQ" placeholder="🔍 單號、領料人、材料、工地、備註" value="' + esc(UI.shQ || '') + '" oninput="UI.shQ=this.value;rerenderKeep(this)">' +
+    '<input type="date" class="inp" style="width:140px" value="' + esc(d1) + '" onchange="UI.shFrom=this.value;render()"><span class="small muted">～</span><input type="date" class="inp" style="width:140px" value="' + esc(d2) + '" onchange="UI.shTo=this.value;render()">' +
+    ((d1 || d2) ? '<button class="btn sm" onclick="UI.shFrom=UI.shTo=\'\';render()">清除日期</button>' : '') + '</div>' +
+    '<div class="small muted" style="margin-bottom:6px">共 ' + L.length + ' 張' + (L.length !== all.length ? '（全部 ' + all.length + ' 張）' : '') + '</div>' +
+    (L.length ? '<div class="tbl"><table><thead><tr><th>單號</th><th>日期</th><th>領料人</th><th>材料</th><th>工地</th><th>簽名</th><th></th></tr></thead><tbody>' + L.slice(0, 200).map(h => { let it = []; try { it = JSON.parse(h.明細 || '[]'); } catch (e) {}
+      return '<tr><td><b>' + esc(h.單號) + '</b></td><td class="small">' + esc(h.日期) + '</td><td>' + esc(h.領料人) + '</td><td class="small">' + esc(it.slice(0, 2).map(x => x.name).join('、')) + (it.length > 2 ? ' 等 ' + it.length + ' 項' : '') + '</td><td class="small">' + esc(h.工地 || '—') + '</td><td>' + (h.有簽名 ? '<span class="chip ok">已簽名</span>' : '<span class="chip">無</span>') + '</td><td><button class="btn sm pri" onclick="slipOpen(\'' + esc(h.單號) + '\')">查看</button></td></tr>'; }).join('') + '</tbody></table></div>' + (L.length > 200 ? '<div class="small muted">只顯示最近 200 張，請用搜尋或日期縮小範圍</div>' : '') : '<div class="empty">沒有符合的領料單</div>') + '</div>';
+}
 function slipPrint(no) {
   const h = (D.slips || []).find(x => x.單號 === no); if (!h) return;
   let items = []; try { items = JSON.parse(h.明細 || '[]'); } catch (e) {}
