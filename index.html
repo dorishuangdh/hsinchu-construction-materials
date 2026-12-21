@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-21.16';   // 前端版本
+const APP_VER = '2026-12-21.19';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -481,7 +481,13 @@ function usedVOf(t, m) {
   const r = slipRatio(t, m); if (r != null) keys.forEach(k => o[k] *= r);
   return o;
 }
-function usedOf(t, m) { const v = usedVOf(t, m); if (v && pj(t.實際用量明細)) return sumObj(v); const u = num(t.實際用量); if (u > 0) return u; const r = slipRatio(t, m); return num(t.數量) * useFactor(m) * (r == null ? 1 : r); }
+/** 期初補登沒填實際使用量時：依該材料「未記施工地點領出」的平均實際使用／扣料比例折算（例如整卷電線只用掉 45 m，補登 1 卷＝45 m，而不是 100 m） */
+function allocRho(mid) {
+  const m = IX.mat[mid], f = useFactor(m); let q = 0, u = 0;
+  (IX.tBy[mid] || []).forEach(t => { if (t.類型 !== '領出' || String(t.施工地點 || '').trim() || t.領料單號 || !(num(t.數量) > 0)) return; q += num(t.數量); u += usedOf(t, m); });
+  return q > 0 ? u / q : f;
+}
+function usedOf(t, m) { if (t.類型 === '區域分配' && !(num(t.實際用量) > 0)) return num(t.數量) > 0 ? num(t.數量) * allocRho(t.物料ID) : 0; const v = usedVOf(t, m); if (v && pj(t.實際用量明細)) return sumObj(v); const u = num(t.實際用量); if (u > 0) return u; const r = slipRatio(t, m); return num(t.數量) * useFactor(m) * (r == null ? 1 : r); }
 /** 分項明細文字：紅 2卷 → 用 120m（餘 80）、黑 用餘料 30m */
 function vUseText(t, m) {
   const iv = pj(t.分項明細) || {}, uv = usedVOf(t, m); if (!uv) return '';
@@ -948,7 +954,7 @@ function stkSame(a) {
 /** 版本比較（格式 YYYY-MM-DD.N） */
 const verLt = (a, b) => { const f = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/); return m ? [+m[1], +m[2], +m[3], +m[4]] : [0, 0, 0, 0]; }, x = f(a), y = f(b); for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
 async function stkApply() {
-  if (verLt(D.version, '2026-12-21.10')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
+  if (verLt(D.version, '2026-12-21.13')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
   const ch = stkChanges(); if (!ch.length) return toast('沒有差異需要調整', 'err');
   const dOf = m => stkVars(m).length ? stkVDiffs(m) : null;
   const up = ch.filter(m => stkDiff(m) > 1e-9).length, dn = ch.filter(m => stkDiff(m) < -1e-9).length;   // 以總數的盤盈虧為準
@@ -2841,7 +2847,7 @@ function raTxnList(r, m) {
   if (!ts.length) return '<div class="muted small">沒有明細</div>';
   return '<div class="tbl"><table><thead><tr><th>時間</th><th>類型</th><th class="num">扣料</th><th class="num">實際使用</th><th>人員</th><th>施工單位／人員</th><th>單號</th></tr></thead><tbody>' + ts.map(t => {
     const us = useRegOf(t.異動ID).filter(u => !String(t.施工地點 || '').trim() || u.施工地點 === t.施工地點);
-    return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td><span class="chip ' + (t._allocOut ? 'pri' : t.類型 === '區域分配' ? 'pri' : t._ded ? 'ok' : 'warn') + '">' + (t._allocOut ? '已補登分配至 ' + esc(t.施工地點) : t.類型 === '區域分配' ? '期初補登' : t._ded ? '餘料扣除・' + esc(t._ded) : t._left ? '尚未登記地點' : '領出') + '</span></td><td class="num">' + (t._allocOut ? (t.數量 !== 0 ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') : '<span class="muted">—</span>') : num(t.數量) > 0 ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') : '<span class="muted">未扣料</span>') + '</td><td class="num">' + fmtN(t._allocOut ? t._u : usedOf(t, m)) + ' ' + esc(uu) + '</td><td class="small">' + esc(t.人員) + '</td><td class="small">' +
+    return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td><span class="chip ' + (t._allocOut ? 'pri' : t.類型 === '區域分配' ? 'pri' : t._ded ? 'ok' : 'warn') + '">' + (t._allocOut ? '已補登分配至 ' + esc(t.施工地點) : t.類型 === '區域分配' ? '期初補登' : t._ded ? '餘料扣除・' + esc(t._ded) : t._left ? '尚未登記地點' : t._part ? '領出（尚餘未計入部分）' : '領出') + '</span></td><td class="num">' + (t._allocOut ? (t.數量 !== 0 ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') : '<span class="muted">—</span>') : num(t.數量) > 0 ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') : '<span class="muted">未扣料</span>') + '</td><td class="num">' + fmtN(t._part ? num(t.實際用量) : usedOf(t, m)) + ' ' + esc(uu) + '</td><td class="small">' + esc(t.人員) + '</td><td class="small">' +
       esc(t._x ? (t._left ? '' : t.人員) : us.map(u => [u.施工單位, u.施工人員 ? '（' + u.施工人員 + '）' : ''].join('')).join('、')) + '</td><td class="small muted">' + esc(t.領料單號 || '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
 }
 function recordArea() {
@@ -2856,21 +2862,32 @@ function recordArea() {
     const key = (t.工地 || '（未填工地）') + '｜' + (t.施工地點 || '（未填施工地點）');
     const a = areas[key] || (areas[key] = { site: t.工地 || '（未填工地）', place: t.施工地點 || '（未填施工地點）', mats: {}, n: 0, last: '' });
     const r = a.mats[t.物料ID] || (a.mats[t.物料ID] = { id: t.物料ID, name: t.物料名稱, qty: 0, used: 0, v: {}, n: 0, txns: [] });
-    if (t.類型 === '退料') { r.qty -= num(t.數量); return; }   // 餘料退回庫存：沖減扣料數量
+    if (t.類型 === '退料') { r.qty -= num(t.數量); r.ret = (r.ret || 0) + num(t.數量); return; }   // 餘料退回庫存：沖減扣料數量
     r.txns.push(t); r.qty += num(t.數量); r.used += t._left ? 0 : usedOf(t, IX.mat[t.物料ID]); r.n++;
     const uvv = usedVOf(t, IX.mat[t.物料ID]); if (uvv) { r.uv = r.uv || {}; Object.keys(uvv).forEach(k => r.uv[k] = (r.uv[k] || 0) + uvv[k]); } a.n++; if (t.時間 > a.last) a.last = t.時間;
     const o = pj(t.分項明細); if (o) Object.keys(o).forEach(k => r.v[k] = (r.v[k] || 0) + num(o[k]));
   });
-  // 期初區域用量：從「未填施工地點」中扣除已分配的量，避免重複計算
-  (D.txns || []).filter(t => t.類型 === '區域分配').forEach(t => {
-    const ukey = Object.keys(areas).find(k => areas[k].place === '（未填施工地點）' && areas[k].mats[t.物料ID]);
-    if (!ukey) return;
-    const r = areas[ukey].mats[t.物料ID], m = IX.mat[t.物料ID];
-    r.qty -= num(t.數量); r.used -= usedOf(t, m);
-    r.txns.push(Object.assign({}, t, { _allocOut: 1, 數量: -num(t.數量), _u: -usedOf(t, m) })); r.n++; areas[ukey].n++;   // 明細也列出已分配走的量，筆數與數量才對得上
+  // 期初區域用量：從「未填施工地點」中扣除已分配的量（依時間由舊到新沖銷）。已被補登涵蓋的領出不再列出，只顯示尚未被計入的數量
+  const allocByMat = {};
+  (D.txns || []).filter(t => t.類型 === '區域分配').forEach(t => { const x = allocByMat[t.物料ID] || (allocByMat[t.物料ID] = { q: 0, u: 0 }); x.q += num(t.數量); x.u += usedOf(t, IX.mat[t.物料ID]); });
+  Object.keys(allocByMat).forEach(mid => {
+    const m = IX.mat[mid], ents = [];
+    Object.keys(areas).forEach(k => { if (areas[k].place !== '（未填施工地點）' || !areas[k].mats[mid]) return; areas[k].mats[mid].txns.forEach(t => ents.push({ r: areas[k].mats[mid], a: areas[k], t: t })); });
+    if (!ents.length) return;
+    ents.sort((x, y) => String(x.t.時間).localeCompare(String(y.t.時間)));
+    let aq = allocByMat[mid].q, au = allocByMat[mid].u;
+    ents.forEach(e => { const q0 = Math.max(0, num(e.t.數量)), u0 = e.t._left ? 0 : usedOf(e.t, m), cq = Math.min(q0, Math.max(0, aq)), cu = Math.min(u0, Math.max(0, au)); aq -= cq; au -= cu;
+      e.ru = Math.round((u0 - cu) * 10000) / 10000; e.rq = useFactor(m) !== 1 ? Math.round(e.ru / useFactor(m) * 10000) / 10000 : Math.round((q0 - cq) * 10000) / 10000; });   // 有換算：剩餘卷數由剩餘實際使用量換算
+    const grp = new Set(ents.map(e => e.r));
+    grp.forEach(r => {
+      const mine = ents.filter(e => e.r === r), keep = mine.filter(e => e.rq > 1e-9 || e.ru > 1e-9), ret = r.ret || 0;
+      r.txns = keep.map(e => (Math.abs(e.rq - num(e.t.數量)) > 1e-9 || Math.abs(e.ru - usedOf(e.t, m)) > 1e-9) ? Object.assign({}, e.t, { _part: 1, 數量: e.rq, 實際用量: e.ru, 實際用量明細: '' }) : e.t);
+      r.n = keep.length;
+      r.qty = keep.reduce((x, e) => x + e.rq, 0) - ret; r.used = keep.reduce((x, e) => x + e.ru, 0);
+    });
   });
   Object.keys(areas).forEach(k => {
-    const a = areas[k];
+    const a = areas[k]; a.n = Object.keys(a.mats).reduce((x, id) => x + a.mats[id].n, 0);
     Object.keys(a.mats).forEach(id => { const r = a.mats[id]; if (Math.abs(r.qty) < 1e-9 && Math.abs(r.used) < 1e-9) delete a.mats[id]; });
     if (!Object.keys(a.mats).length) delete areas[k];
     else if (a.place === '（未填施工地點）') a.place = '（未記施工地點，尚未分配）';
@@ -2911,7 +2928,9 @@ function recordArea() {
         '<span class="muted small">' + rows.length + ' 項材料・' + a.n + ' 筆領用' + (wal.length ? '・補登總重量 ' + wal.length + ' 筆' : '') + '</span><span class="sp"></span>' + (wr.length || wal.length ? '<span class="chip pri">吊管支架總重 ' + fmtN(wtw) + ' kg</span> ' : '') + (tw ? '<span class="chip">' + fmtN(tw) + ' kg</span>' : '') + '</div>' +
         (open ? '<div class="bd tbl"><table><thead><tr><th>材料</th><th class="num">扣料數量</th><th class="num">實際使用量</th><th class="num">餘料增減</th><th class="num">使用重量</th><th class="num">筆數</th></tr></thead><tbody>' +
           rows.map(r => rowHtml(r, '', k + '§' + r.id)).join('') +
-          wal.map(r => '<tr><td colspan="4"><b>🔩 吊管吊架補登總重量</b> <span class="muted small">' + esc(String(r.日期 || r.時間).slice(0, 10)) + (r.備註 ? '・' + esc(r.備註) : '') + '</span></td><td class="num">' + fmtN(r.重量) + ' kg' + (can('issue') ? '<br><a href="#" class="small" onclick="weOpen(\'' + r.紀錄ID + '\');return false">' + (String(r.施工地點 || '').trim() ? '編輯' : '分配地點') + '</a>' : '') + '</td><td></td></tr>').join('') +
+          (wal.length ? (() => { const rk = k + '§WAL', ok2 = UI.raOpenR && UI.raOpenR.has(rk);   // 補登總重量：每個區域只列一列，展開才看各筆（日期・人員・重量）
+            return '<tr class="clickable" data-rk="' + esc(rk) + '" onclick="raRowToggle(this.dataset.rk)"><td><span class="caret" style="' + (ok2 ? 'transform:rotate(90deg)' : '') + '">▶</span> <b>🔩 吊管吊架補登總重量</b><br><span class="muted small">' + esc(catLabel(WCAT)) + '・過往無法區分料件</span></td><td class="num"><span class="muted">—</span></td><td class="num"><span class="muted">—</span></td><td class="num"><span class="muted">—</span></td><td class="num">' + fmtN(Math.round(ws * 100) / 100) + ' kg</td><td class="num small muted">' + wal.length + '</td></tr>' +
+              (ok2 ? '<tr class="sub"><td colspan="6"><div class="tbl"><table><thead><tr><th>日期</th><th>人員</th><th class="num">重量</th><th>備註</th></tr></thead><tbody>' + wal.slice().sort((x, y) => String(y.日期 || y.時間).localeCompare(String(x.日期 || x.時間))).map(r => '<tr><td class="small">' + esc(String(r.日期 || r.時間).slice(0, 10)) + '</td><td class="small">' + esc(r.人員 || '') + '</td><td class="num">' + fmtN(r.重量) + ' kg</td><td class="small muted">' + esc(r.備註 || '') + '</td></tr>').join('') + '</tbody></table></div></td></tr>' : ''); })() : '') +
           (wr.length || wal.length ? '<tr class="gh"><td colspan="4"><b>吊管支架合計</b>（' + wr.length + ' 項料件換算總重' + (wal.length ? '＋補登總重量' : '') + (wmiss ? '，<span style="color:var(--bad)">' + wmiss + ' 項缺單位重量未計入</span>' : '') + '）</td><td class="num"><b>' + fmtN(wtw) + ' kg</b></td><td></td></tr>' : '') + '</tbody></table></div>' : '') + '</div>';
     });
   } else {
@@ -2953,10 +2972,11 @@ function allocInfo(mid, upTo) {
   r.avail = Math.max(0, r.base - r.alloc);
   // 未扣料（數量 0、只填實際使用量，例如不足一卷的電線）：以實際使用量另計可分配量
   const m0 = IX.mat[mid], uSum = a => a.reduce((x, t) => x + usedOf(t, m0), 0), zero = t => !(num(t.數量) > 0);
-  r.uAvail = Math.max(0, uSum(base.filter(zero)) - uSum(allocs.filter(zero)));
+  r.uAvail = Math.max(0, uSum(base) - uSum(allocs));   // 還能分配的實際使用量（含整卷扣料、實際只用一部分的）
   r.nU = base.filter(zero).length;
   return r;
 }
+const allocConv = mid => { const m = IX.mat[mid]; return !!m && useFactor(m) !== 1; };   // 有換算（卷↔公尺）：期初補登以實際使用量為準，卷數由實際使用量換算
 function unplacedOf(mid) { return allocInfo(mid, AL && AL.upTo).avail; }
 function unplacedU(mid) { return allocInfo(mid, AL && AL.upTo).uAvail; }
 function lastSunday() { const d = new Date(); d.setDate(d.getDate() - (d.getDay() || 7)); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -2969,7 +2989,7 @@ function openAlloc() {
 }
 function openAllocMat() {
   AL = null;
-  const mats = matsSorted(m => unplacedOf(m.物料ID) > 1e-9 || unplacedU(m.物料ID) > 1e-9);
+  const mats = matsSorted(m => allocConv(m.物料ID) ? unplacedU(m.物料ID) > 1e-6 : unplacedOf(m.物料ID) > 1e-9);
   if (!mats.length) return ask('沒有需要補登的用量', { msg: '目前所有領出紀錄都有施工地點，或已全部分配完畢。' });
   AL = { rows: [{}, {}, {}], mats: mats, upTo: lastSunday() };
   const places = uniq((D.txns || []).filter(t => t.類型 === '領出' || t.類型 === '區域分配').map(t => t.施工地點).filter(Boolean));
@@ -2985,37 +3005,42 @@ function openAllocMat() {
   alDraw();
 }
 function alOpts(sel) {
-  return '<option value="">— 選擇材料 —</option>' + AL.mats.map(m => '<option value="' + m.物料ID + '"' + (m.物料ID === sel ? ' selected' : '') + '>' + esc(label(m)) + '　〔可分配 ' + fmtN(unplacedOf(m.物料ID)) + ' ' + esc(m.單位) + (unplacedU(m.物料ID) > 1e-9 ? '；未扣料用量 ' + fmtN(unplacedU(m.物料ID)) + ' ' + esc(useUnit(m)) : '') + '〕</option>').join('');
+  return '<option value="">— 選擇材料 —</option>' + AL.mats.map(m => '<option value="' + m.物料ID + '"' + (m.物料ID === sel ? ' selected' : '') + '>' + esc(label(m)) + '　〔' + (allocConv(m.物料ID) ? '可分配實際使用 ' + fmtN(Math.round(unplacedU(m.物料ID) * 100) / 100) + ' ' + esc(useUnit(m)) + '（約 ' + fmtN(Math.round(unplacedU(m.物料ID) / useFactor(m) * 1000) / 1000) + ' ' + esc(m.單位) + '）' : '可分配 ' + fmtN(unplacedOf(m.物料ID)) + ' ' + esc(m.單位)) + '〕</option>').join('');
 }
+function alQtyTxt(r) { const m = IX.mat[r.mid]; if (!m) return ''; const x = num(r.used) > 0 ? num(r.used) : (num(r.qty) > 0 ? num(r.qty) * allocRho(r.mid) : 0); return x > 0 ? '≈ ' + fmtN(Math.round(x / useFactor(m) * 1000) / 1000) + ' ' + m.單位 : '依實際使用換算'; }
 function alDraw() {
   $('#alRows').innerHTML = '<div class="tbl"><table class="vtable"><thead><tr><th>施工地點</th><th>材料</th><th>數量</th><th>實際使用（選填）</th><th></th></tr></thead><tbody>' +
     AL.rows.map((r, i) => { const m = IX.mat[r.mid];
       return '<tr><td><input class="inp" style="min-width:140px" list="alPlaces" value="' + esc(r.place || '') + '" oninput="AL.rows[' + i + '].place=this.value"></td>' +
         '<td><select class="inp" style="min-width:220px" onchange="AL.rows[' + i + '].mid=this.value;alDraw()">' + alOpts(r.mid) + '</select></td>' +
-        '<td><div class="row" style="flex-wrap:nowrap"><input class="inp" style="width:90px" type="number" step="any" min="0" value="' + esc(r.qty || '') + '" oninput="AL.rows[' + i + '].qty=this.value;alSum()"><span class="small muted">' + esc(m ? m.單位 : '') + '</span></div></td>' +
-        '<td><div class="row" style="flex-wrap:nowrap"><input class="inp" style="width:90px" type="number" step="any" min="0" value="' + esc(r.used || '') + '" oninput="AL.rows[' + i + '].used=this.value"' + (m && useFactor(m) !== 1 ? '' : ' disabled') + '><span class="small muted">' + esc(m && useFactor(m) !== 1 ? useUnit(m) : '') + '</span></div></td>' +
+        (m && useFactor(m) !== 1
+          ? '<td><span id="alq' + i + '" class="small">' + esc(alQtyTxt(r)) + '</span></td>'   // 有換算：卷數由右邊的實際使用量換算，不用填
+          : '<td><div class="row" style="flex-wrap:nowrap"><input class="inp" style="width:90px" type="number" step="any" min="0" value="' + esc(r.qty || '') + '" oninput="AL.rows[' + i + '].qty=this.value;alSum()"><span class="small muted">' + esc(m ? m.單位 : '') + '</span></div></td>') +
+        '<td><div class="row" style="flex-wrap:nowrap"><input class="inp" style="width:90px" type="number" step="any" min="0" value="' + esc(r.used || '') + '" oninput="AL.rows[' + i + '].used=this.value;alSum()"' + (m && useFactor(m) !== 1 ? '' : ' disabled') + '><span class="small muted">' + esc(m && useFactor(m) !== 1 ? useUnit(m) : '') + '</span></div></td>' +
         '<td><button class="btn sm bad" onclick="AL.rows.splice(' + i + ',1);alDraw()">×</button></td></tr>'; }).join('') + '</tbody></table></div>';
   alSum();
 }
 function alSum() {
-  // 依列順序模擬分配：填數量＝扣料數量；只填實際使用＝先用未扣料用量，不夠再折成扣料數量（可不足一卷）
+  // 依列順序模擬分配：填數量＝扣料數量（實際使用未填則按平均比例折算）；只填實際使用＝從實際使用量扣，並折成扣料數量（可不足一卷）
   const need = {}, pool = {}, over = [];
-  AL.rows.forEach(r => { if (!r.mid) return; const m = IX.mat[r.mid], I = allocInfo(r.mid, AL.upTo), P = pool[r.mid] || (pool[r.mid] = { A: I.avail, U: I.uAvail }), f = useFactor(m);
-    if (num(r.qty) > 0) { need[r.mid] = (need[r.mid] || 0) + num(r.qty); P.A -= num(r.qty); }
-    else if (num(r.used) > 0) { let x = num(r.used); const u1 = Math.min(x, P.U); P.U -= u1; x -= u1; if (x > 1e-9) { need[r.mid] = (need[r.mid] || 0) + x / f; P.A -= x / f; } }
-    if (P.A < -1e-6 && over.indexOf(r.mid) < 0) over.push(r.mid); });
+  AL.rows.forEach(r => { if (!r.mid) return; const m = IX.mat[r.mid], I = allocInfo(r.mid, AL.upTo), P = pool[r.mid] || (pool[r.mid] = { A: I.avail, U: I.uAvail }), rho = allocRho(r.mid), f = useFactor(m); let bad = false;
+    r.__x = null;
+    if (allocConv(r.mid)) {   // 有換算：以實際使用量為準（沒填實際使用、只填數量時，依平均比例折算），卷數＝實際使用量 ÷ 換算係數
+      const x = num(r.used) > 0 ? num(r.used) : num(r.qty) > 0 ? num(r.qty) * rho : 0;
+      if (x > 0) { need[r.mid] = (need[r.mid] || 0) + x / f; P.A -= x / f; P.U -= x; bad = P.U < -1e-6; }
+    } else if (num(r.qty) > 0) { need[r.mid] = (need[r.mid] || 0) + num(r.qty); P.A -= num(r.qty); bad = P.A < -1e-6; }
+    if (bad && over.indexOf(r.mid) < 0) over.push(r.mid); });
+  AL.rows.forEach((r, i) => { const e = $('#alq' + i); if (e) e.textContent = alQtyTxt(r); });
   const picked = uniq(AL.rows.map(r => r.mid).filter(Boolean));
   $('#alSum').innerHTML = picked.length
-    ? picked.map(id => { const m = IX.mat[id], u = esc(m.單位), I = allocInfo(id, AL.upTo), n = need[id] || 0, rest = pool[id] ? pool[id].A : I.avail;
-        return '<div style="margin-bottom:8px"><b>' + esc(label(m)) + '</b>：' + (n ? '本次 ' + fmtN(Math.round(n * 10000) / 10000) + ' ' + u + '，' + (rest < -1e-9 ? '<span style="color:var(--bad)">超過可分配量 ' + fmtN(-rest) + '</span>' : '剩餘未分配 ' + fmtN(rest) + ' ' + u) : '可分配 ' + fmtN(I.avail) + ' ' + u) +
+    ? picked.map(id => { const m = IX.mat[id], u = esc(m.單位), I = allocInfo(id, AL.upTo), n = need[id] || 0, rest = pool[id] ? pool[id].A : I.avail, restU = pool[id] ? pool[id].U : I.uAvail, cv = allocConv(id);
+        return '<div style="margin-bottom:8px"><b>' + esc(label(m)) + '</b>：' + (n ? '本次 ' + fmtN(Math.round(n * 10000) / 10000) + ' ' + u + '，' + (cv ? (restU < -1e-6 ? '<span style="color:var(--bad)">超過可分配的實際使用量 ' + fmtN(Math.round(-restU * 100) / 100) + ' ' + esc(useUnit(m)) + '</span>' : '剩餘尚未計入的實際使用量 ' + fmtN(Math.round(restU * 100) / 100) + ' ' + esc(useUnit(m))) : (rest < -1e-9 ? '<span style="color:var(--bad)">超過可分配量 ' + fmtN(-rest) + ' ' + u + '</span>' : '剩餘未分配 ' + fmtN(rest) + ' ' + u)) : (cv ? '尚未計入的實際使用量 ' + fmtN(Math.round(I.uAvail * 100) / 100) + ' ' + esc(useUnit(m)) : '可分配 ' + fmtN(I.avail) + ' ' + u)) +
           '<div class="muted">異動紀錄領出（扣料）共 ' + fmtN(I.total) + ' ' + u + '（' + I.nOut + ' 筆）' +
           (I.placed ? '　－ 已記施工地點 ' + fmtN(I.placed) + '（' + I.nPlaced + ' 筆，已算在各區域）' : '') +
           (I.pend ? '　－ 領料單尚未登記施工地點 ' + fmtN(I.pend) + '（' + I.nPend + ' 筆，到「施工地點登記」處理）' : '') +
           (I.late ? '　－ 截至日期之後 ' + fmtN(I.late) + '（' + I.nLate + ' 筆）' : '') +
           (I.alloc ? '　－ 先前已補登 ' + fmtN(I.alloc) + '（' + I.nAlloc + ' 筆）' : '') +
-          '　＝ 可分配 ' + fmtN(I.avail) + ' ' + u +
-          (I.noDeduct ? '<br>另有 ' + I.noDeduct + ' 筆只填實際使用量、未扣料（例如不足一卷）' + (I.uAvail > 1e-9 ? '，尚有 <b>' + fmtN(I.uAvail) + ' ' + esc(useUnit(m)) + '</b> 可分配' : '，已全部分配完畢') + '。' : '') +
-          (useFactor(m) !== 1 ? '<br>不足一' + esc(m.單位) + '的用量：「數量」留空、只填右邊「實際使用」（' + esc(useUnit(m)) + '），系統會自動折算成扣料數量。' : '') +
+          (cv ? '<br>＝ 尚未計入的實際使用量 <b>' + fmtN(Math.round(I.uAvail * 100) / 100) + ' ' + esc(useUnit(m)) + '</b>（約 ' + fmtN(Math.round(I.uAvail / useFactor(m) * 1000) / 1000) + ' ' + u + '）。補登請填「實際使用」，' + u + '數由實際使用量換算（不足一' + u + '也可以）。' : '　＝ 可分配 ' + fmtN(I.avail) + ' ' + u) +
           '　<a href="#" onclick="alDetail(\'' + id + '\');return false">看明細</a></div></div>'; }).join('')
     : '選好材料後，這裡會列出可分配數量的計算方式（與異動紀錄對照）。';
   $('#alSave').disabled = over.length > 0;
@@ -3049,7 +3074,7 @@ function alDetail(mid) {
   box.scrollIntoView({ block: 'nearest' });
 }
 async function alSave() {
-  const rows = AL.rows.filter(r => r.mid && (num(r.qty) > 0 || num(r.used) > 0)).map(r => ({ materialId: r.mid, qty: num(r.qty), used: num(r.used), place: (r.place || '').trim() }));
+  const rows = AL.rows.filter(r => r.mid && (num(r.qty) > 0 || num(r.used) > 0)).map(r => allocConv(r.mid) ? { materialId: r.mid, qty: 0, used: num(r.used) > 0 ? num(r.used) : Math.round(num(r.qty) * allocRho(r.mid) * 100) / 100, place: (r.place || '').trim() } : { materialId: r.mid, qty: num(r.qty), used: num(r.used), place: (r.place || '').trim() });   // 有換算的材料：只送實際使用量，卷數由後端換算
   if (!rows.length) return toast('請至少填一列', 'err');
   if (rows.some(r => !r.place)) return toast('每一列都要填施工地點', 'err');
   try { await run('allocate', { date: $('#alDate').value, site: selVal('alSite'), rows: rows }); closeModal(); toast('已補登 ' + rows.length + ' 列期初區域用量'); } catch (e) {}
@@ -3105,7 +3130,7 @@ function wUsedCard() {
   const sys = wSysUsed(), al = wallocSum(), rs = wallocs();
   return '<div class="info" style="margin:10px 0;background:#eef6ff"><div class="row" style="justify-content:space-between;flex-wrap:wrap"><b>吊管支架 實際使用重量</b><b style="font-size:20px">' + fmtN(Math.round((sys + al) * 100) / 100) + ' kg</b></div>' +
     (can('issue') ? '<div style="margin:6px 0"><button class="btn sm pri" onclick="openWAlloc()">＋ 輸入吊管吊架整個大項目總重量</button></div>' : '') + '<div class="small muted">系統扣料換算 ' + fmtN(Math.round(sys * 100) / 100) + ' kg ＋ 補登總重量 ' + fmtN(Math.round(al * 100) / 100) + ' kg（' + rs.length + ' 筆）</div>' +
-    (rs.length ? '<details style="margin-top:6px"><summary class="small" style="cursor:pointer">補登總重量明細</summary>' + rs.map(r => '<div class="row small" style="gap:8px;border-top:1px solid #dfe6f0;padding:5px 0"><span>' + esc(String(r.日期 || r.時間).slice(0, 10)) + '</span><span>' + esc([r.工地, r.施工地點].filter(Boolean).join('｜') || '（未指定地點）') + '</span><b>' + fmtN(r.重量) + ' kg</b><span class="muted">' + esc(r.備註 || '') + '</span><span class="sp"></span>' + (can('issue') ? '<button class="btn sm" onclick="weOpen(\'' + r.紀錄ID + '\')">' + (String(r.施工地點 || '').trim() ? '編輯' : '分配地點') + '</button><button class="btn sm bad" onclick="waDel(\'' + r.紀錄ID + '\')">刪除</button>' : '') + '</div>').join('') + '</details>' : '') + '</div>';
+    (rs.length ? '<details style="margin-top:6px"><summary class="small" style="cursor:pointer">補登總重量明細</summary>' + rs.map(r => '<div class="row small" style="gap:8px;border-top:1px solid #dfe6f0;padding:5px 0"><span>' + esc(String(r.日期 || r.時間).slice(0, 10)) + '</span><span>' + esc([r.工地, r.施工地點].filter(Boolean).join('｜') || '（未指定地點）') + '</span><b>' + fmtN(r.重量) + ' kg</b><span class="muted">' + esc(r.備註 || '') + '</span><span class="sp"></span>' + (can('issue') ? '<button class="btn sm bad" onclick="waDel(\'' + r.紀錄ID + '\')">刪除</button>' : '') + '</div>').join('') + '</details>' : '') + '</div>';
 }
 /** 依日期由新到舊排序（補登的舊日期也會排到正確位置） */
 const byTimeDesc = (a, b) => String(b.時間 || '').localeCompare(String(a.時間 || ''));
