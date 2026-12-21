@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-21.11';   // 前端版本
+const APP_VER = '2026-12-21.12';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -2882,10 +2882,9 @@ function recordArea() {
     const m = IX.mat[r.id], w = wOf(r), uu = useUnit(m), left = r.qty * useFactor(m) - r.used, ok = rk && UI.raOpenR && UI.raOpenR.has(rk);
     return '<tr' + (rk ? ' class="clickable" data-rk="' + esc(rk) + '" onclick="raRowToggle(this.dataset.rk)"' : '') + '>' + (extra || '') + '<td>' + (rk ? '<span class="caret" style="' + (ok ? 'transform:rotate(90deg)' : '') + '">▶</span> ' : '') + '<b>' + esc(m ? m.名稱 : r.name) + '</b>' + (m && m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') +
       (m ? '<br><span class="muted small">' + esc(catLabel(grp(m))) + (typeOf(m) === '配料' ? '・配料' : '') + '</span>' : '') + '</td>' +
-      '<td class="num">' + (r.qty > 0 ? '<b>' + fmtN(r.qty) + '</b> ' + esc(m ? m.單位 : '') : '<span class="muted">未扣料</span>') + (Object.keys(r.v).length ? '<br>' + Object.keys(r.v).map(k => '<span class="chip pri">' + esc(k) + ' ' + fmtN(r.v[k]) + '</span>').join('') : '') + '</td>' +
-      '<td class="num"><b>' + fmtN(r.used) + '</b> ' + esc(uu) + (r.uv ? '<br>' + Object.keys(r.uv).map(k => '<span class="chip">' + esc(k) + ' ' + fmtN(r.uv[k]) + esc(uu) + '</span>').join('') : '') + '</td>' +
-      '<td class="num">' + (Math.abs(left) > 1e-9 ? (left > 0 ? '<span style="color:var(--warn)">' + fmtN(left) + ' ' + esc(uu) + '</span>' : '<span style="color:var(--pri)">用餘料 ' + fmtN(-left) + ' ' + esc(uu) + '</span>') +
-        (r.uv ? '<br>' + Object.keys(r.uv).map(k => { const lv = num(r.v[k]) * useFactor(m) - r.uv[k]; return lv > 1e-9 ? '<span class="chip warn">' + esc(k) + ' 餘 ' + fmtN(lv) + esc(uu) + '</span>' : lv < -1e-9 ? '<span class="chip pri">' + esc(k) + ' 用餘料 ' + fmtN(-lv) + esc(uu) + '</span>' : ''; }).join('') : '')
+      '<td class="num">' + (r.qty > 0 ? '<b>' + fmtN(r.qty) + '</b> ' + esc(m ? m.單位 : '') : '<span class="muted">未扣料</span>') + '</td>' +
+      '<td class="num"><b>' + fmtN(r.used) + '</b> ' + esc(uu) + '</td>' +
+      '<td class="num">' + (Math.abs(left) > 1e-9 ? (left > 0 ? '<span style="color:var(--warn)">' + fmtN(left) + ' ' + esc(uu) + '</span>' : '<span style="color:var(--pri)">用餘料 ' + fmtN(-left) + ' ' + esc(uu) + '</span>')
         : '<span class="muted">—</span>') + '</td>' +
       '<td class="num">' + (w != null ? fmtN(w) + ' kg' : '<span class="muted">—</span>') + '</td><td class="num small muted">' + r.n + '</td></tr>' + (ok ? '<tr class="sub"><td colspan="6">' + raTxnList(r, m) + '</td></tr>' : '');
   };
@@ -3120,9 +3119,9 @@ function recordDetail(m) {
   const rdSum = outs.reduce((a, t) => a + num(t.數量), 0), rdUsed = outs.reduce((a, t) => a + (t._left ? 0 : usedOf(t, m)), 0);
   h += '<h3>施工紀錄</h3>' + (rdPlaces.length ? '<div class="row" style="margin:0 0 6px"><span class="small muted">只看施工地點</span><select class="inp" style="width:auto;min-width:150px" onclick="event.stopPropagation()" onchange="UI.rdP[\'' + m.物料ID + '\']=this.value;render()"><option value="">全部地點（' + outsAll.length + ' 筆）</option>' +
     rdPlaces.concat(outsAll.some(t => !String(t.施工地點 || '').trim()) ? ['（未記）'] : []).map(x => '<option' + (x === rdP ? ' selected' : '') + ' value="' + esc(x) + '">' + esc(x) + '</option>').join('') + '</select>' +
-    (rdP ? '<span class="small">共 ' + outs.length + ' 筆・扣料 <b>' + fmtN(rdSum) + '</b> ' + esc(m.單位) + '・實際使用 <b>' + fmtN(rdUsed) + '</b> ' + esc(useUnit(m)) + '</span>' : '') + '</div>' : '') + (outs.length ? '<div class="tbl"><table><thead><tr><th>時間</th><th class="num">扣料</th><th>分項</th><th class="num">實際使用</th><th class="num">現場餘料</th><th>工地</th><th>施工地點</th><th>人員</th></tr></thead><tbody>' +
+    (rdP ? '<span class="small">共 ' + outs.length + ' 筆・扣料 <b>' + fmtN(rdSum) + '</b> ' + esc(m.單位) + '・實際使用 <b>' + fmtN(rdUsed) + '</b> ' + esc(useUnit(m)) + '</span>' : '') + '</div>' : '') + (outs.length ? '<div class="tbl"><table><thead><tr><th>時間</th><th class="num">扣料</th><th class="num">實際使用</th><th class="num">現場餘料</th><th>工地</th><th>施工地點</th><th>人員</th></tr></thead><tbody>' +
     outs.map(t => { const u = t._left ? 0 : usedOf(t, m), left = num(t.數量) * useFactor(m) - u;
-      return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td class="num">' + (num(t.數量) > 0 ? fmtN(t.數量) + ' ' + esc(m.單位) : '<span class="muted">未扣料</span>') + '</td><td class="small">' + esc(vUseText(t, m)) + '</td>' +
+      return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td class="num">' + (num(t.數量) > 0 ? fmtN(t.數量) + ' ' + esc(m.單位) : '<span class="muted">未扣料</span>') + '</td>' +
         '<td class="num">' + (t._left ? '<span class="muted small">尚未登記施工地點</span>' : fmtN(u) + ' ' + esc(uu) + (t._ded ? '<br><span class="muted small">現場扣除・' + esc(t._ded) + '</span>' : num(t.實際用量) > 0 ? '' : '<br><span class="muted small">全數使用</span>')) + '</td><td class="num">' + (left > 1e-9 ? '<span style="color:var(--warn)">' + fmtN(left) + ' ' + esc(uu) + '</span>' : left < -1e-9 ? '<span style="color:var(--pri)">用餘料 ' + fmtN(-left) + ' ' + esc(uu) + '</span>' : '—') + '</td>' +
         '<td>' + esc(t.工地) + '</td><td>' + esc(t.施工地點) + '</td><td>' + esc(t.人員) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
     '' : '<div class="muted small">尚無施工紀錄</div>');
