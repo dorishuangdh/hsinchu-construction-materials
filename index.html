@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-21.10';   // 前端版本
+const APP_VER = '2026-12-21.11';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -1010,13 +1010,13 @@ function usageView() {
   const todo = all.filter(t => availLeft(t) > 1e-9).sort((a, b) => String(b.時間).localeCompare(String(a.時間))), done = all.length - todo.length;
   const sel = (UI.useSel || (UI.useSel = new Set()));
   const rows = todo.map(t => { const m = IX.mat[t.物料ID], u = esc(m ? m.單位 : ''), regs = useRegOf(t.異動ID);
-    return '<tr><td><input type="checkbox" ' + (sel.has(t.異動ID) ? 'checked' : '') + ' onchange="useSelTog(\'' + t.異動ID + '\',this.checked)"></td><td class="small">' + esc(t.領料單號) + '<br><span class="muted">' + esc(String(t.時間).slice(0, 10)) + '</span></td>' +
+    return '<tr><td><input type="checkbox" ' + (sel.has(t.異動ID) ? 'checked' : '') + ' onchange="useSelTog(\'' + t.異動ID + '\',this.checked)"></td><td class="small">' + esc(t.領料單號) + '<br><span class="muted">' + esc(String(t.時間).slice(0, 10)) + '</span><br><b>' + esc(t.人員 || '') + '</b>' + (uniq(regs.map(r => r.施工單位).filter(Boolean)).length ? '<br><span class="muted">' + esc(uniq(regs.map(r => r.施工單位).filter(Boolean)).join('、')) + '</span>' : '') + '</td>' +
       '<td><b>' + esc(m ? label(m) : t.物料名稱) + '</b>' + (regs.length ? '<br><span class="small muted">已登記：' + regs.map(r => esc(r.施工地點) + ' ' + fmtN(r.數量) + (m && useFactor(m) !== 1 ? '（施工 ' + fmtN(useActOf(r, m)) + ' ' + esc(useUnit(m)) + '）' : '')).join('、') + '</span>' : '') + '</td>' +
       '<td class="num">' + fmtN(t.數量) + ' ' + u + (m && isW(m) && weightOf(m, num(t.數量)) != null ? '<br><span class="small muted">≈ ' + fmtN(Math.round(weightOf(m, num(t.數量)) * 100) / 100) + ' kg</span>' : '') + '</td><td class="num"><b style="color:var(--warn)">' + fmtN(availLeft(t)) + '</b> ' + u + '</td><td style="white-space:nowrap"><button class="btn sm pri" style="white-space:nowrap" onclick="openUse(\'' + t.異動ID + '\')">登記</button></td></tr>'; }).join('');
   return '<div class="card"><h2>施工地點登記</h2><p class="muted small" style="margin-top:-6px">領料單領出的料件，在這裡登記「用在哪個施工地點」（同一項可分多個地點），並填該處的實際施工量（用施工進度的單位，例如公尺、公斤）。登記後會算進施工進度與「進場與施工紀錄表」各區域的使用量。配件（配料）不需登記。</p>' + tabs + filt +
     '<div class="row" style="margin-bottom:6px"><span class="small muted">尚未登記完 ' + todo.length + ' 項' + (done ? '，已登記完 ' + done + ' 項' : '') + '</span><span class="sp"></span>' +
     '<button class="btn pri sm" ' + (sel.size ? '' : 'disabled') + ' onclick="openUseBulk()">批次登記到同一地點（' + sel.size + '）</button></div>' +
-    '<div class="tbl"><table><thead><tr><th></th><th>領料單</th><th>材料</th><th class="num">領出</th><th class="num">尚未登記</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="empty">沒有待登記的項目</td></tr>') + '</tbody></table></div></div>';
+    '<div class="tbl"><table><thead><tr><th></th><th>領料單／領料單位</th><th>材料</th><th class="num">領出</th><th class="num">尚未登記</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="empty">沒有待登記的項目</td></tr>') + '</tbody></table></div></div>';
 }
 /** 吊管支架：同一施工地點的所有料件換算後加總成「總重」追溯；其他材料各自列用量 */
 const useIsW = r => r.m && isW(r.m);
