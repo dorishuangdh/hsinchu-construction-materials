@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-21.7';   // 前端版本
+const APP_VER = '2026-12-21.8';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -943,7 +943,7 @@ function stkSame(a) {
 /** 版本比較（格式 YYYY-MM-DD.N） */
 const verLt = (a, b) => { const f = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/); return m ? [+m[1], +m[2], +m[3], +m[4]] : [0, 0, 0, 0]; }, x = f(a), y = f(b); for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
 async function stkApply() {
-  if (verLt(D.version, '2026-12-21.5')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
+  if (verLt(D.version, '2026-12-21.6')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
   const ch = stkChanges(); if (!ch.length) return toast('沒有差異需要調整', 'err');
   const dOf = m => stkVars(m).length ? stkVDiffs(m) : null;
   const up = ch.filter(m => stkDiff(m) > 1e-9).length, dn = ch.filter(m => stkDiff(m) < -1e-9).length;   // 以總數的盤盈虧為準
@@ -1169,7 +1169,7 @@ function retOpen(ids) {
       '<span class="small muted" style="margin-left:6px">儲位</span><input class="inp" id="retL' + i + '" list="retLocs" style="flex:1;min-width:110px" value="' + esc(retLocOf(r.t)) + '"></div>' +
       '<div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">現場扣除</span><input class="inp" id="retD' + i + '" type="number" step="any" min="0" inputmode="decimal" style="width:100px;text-align:right" placeholder="0"><span class="small"><b>' + esc(uu) + '</b></span>' +
       '<select class="inp" id="retR' + i + '" style="flex:1;min-width:110px">' + DED_REASONS.map(x => '<option>' + esc(x) + '</option>').join('') + '</select></div>' +
-      '<div style="margin-top:6px"><span class="small muted">現場扣除要登記施工地點（有填扣除數量時必填）</span>' + placeInput({ id: 'retP' + i, stack: true }) + '</div></div>'; }).join('');
+      '<div style="margin-top:6px"><span class="small muted">現場扣除要登記施工地點（有填扣除數量時必填）</span>' + placeInput({ id: 'retP' + i, stack: true }) + '</div></div>'; }).join('') + '<div id="retUnitBox" style="margin-top:8px"><div class="small muted">有填「現場扣除」時，請一併登記施工單位與當天施工人員：</div>' + unitPicker('ret') + '</div>';
   openModal('<h2>餘料處理</h2><div class="small muted">以下料件實際用量少於扣料量。可把餘料退回庫存（修改數量與儲位，填 0 ＝先不退）；不退回庫存、已在現場用掉或留用的，填「現場扣除」數量並選原因（不影響庫存，餘料就從待退回扣除）。沒處理的餘料可到「施工地點登記 → 餘料待退回」再處理。</div>' + rows +
     '<datalist id="retLocs">' + allLocations().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
     '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">先不處理</button><button class="btn pri" id="retBtn" onclick="retDo()">確認</button></div>');
@@ -1188,9 +1188,10 @@ async function retDo() {
     if (q > 0) jobs.push({ txnId: r.t.異動ID, qty: q, loc: loc, variants: split(q) });
     if (d > 0) {   // 顏色分項：退回與扣除各按比例，扣除的顏色量以「剩下的比例」計，避免超過
       let v = split(d); if (v && q > 0) { const rest = {}; Object.keys(r.lv).forEach(k => rest[k] = Math.max(0, r.lv[k] - (jobs[jobs.length - 1].variants[k] || 0))); const ks = Object.keys(rest).filter(k => rest[k] > 1e-9), tot = ks.reduce((a, k) => a + rest[k], 0); v = {}; let used = 0; ks.forEach((k, j) => { const y = j === ks.length - 1 ? Math.round((d - used) * 10000) / 10000 : Math.round(d * rest[k] / tot * 10000) / 10000; used += y; if (y > 0) v[k] = y; }); }
-      deds.push({ txnId: r.t.異動ID, qty: d, reason: $('#retR' + i).value, place: $('#retP' + i).value.trim(), variants: v }); }
+      deds.push({ txnId: r.t.異動ID, qty: d, reason: $('#retR' + i).value, place: $('#retP' + i).value.trim(), unit: USE.unit, workers: USE.workers, variants: v }); }
   }
   if (!jobs.length && !deds.length) { closeModal(); return; }
+  if (deds.length && !USE.unit) return toast('現場扣除請選擇施工單位（並勾選施工人員）', 'err');
   $('#retBtn').disabled = true;
   try {
     let last; for (const j of jobs) last = await call('returnLeft', j);
@@ -1205,7 +1206,7 @@ async function delLeftDed(id) {
 function dedHtml() {
   const L = (D.leftDeds || []).slice().sort((a, b) => String(b.時間).localeCompare(String(a.時間))).slice(0, 30); if (!L.length) return '';
   return '<h3 style="margin:16px 0 6px">餘料現場扣除紀錄</h3><div class="tbl"><table><thead><tr><th>日期</th><th>材料</th><th class="num">扣除</th><th>施工地點</th><th>原因</th><th>登記人</th><th></th></tr></thead><tbody>' + L.map(d => { const m = IX.mat[d.物料ID];
-    return '<tr><td class="small">' + esc(d.日期) + (d.領料單號 ? '<br><span class="muted">' + esc(d.領料單號) + '</span>' : '') + '</td><td>' + esc(m ? label(m) : d.物料名稱) + '</td><td class="num">' + (m ? fmtN(Math.round(num(d.數量) * useFactor(m) * 10000) / 10000) + ' ' + esc(useUnit(m)) : fmtN(d.數量)) + '</td><td class="small">' + esc(d.施工地點 || '—') + '</td><td class="small">' + esc(d.原因) + (d.施工地點 ? '<br><span class="muted">' + esc(d.施工地點) + '</span>' : '') + '</td><td class="small">' + esc(d.人員) + '</td><td><button class="btn sm" onclick="delLeftDed(\'' + d.紀錄ID + '\')">取消</button></td></tr>'; }).join('') + '</tbody></table></div>';
+    return '<tr><td class="small">' + esc(d.日期) + (d.領料單號 ? '<br><span class="muted">' + esc(d.領料單號) + '</span>' : '') + '</td><td>' + esc(m ? label(m) : d.物料名稱) + '</td><td class="num">' + (m ? fmtN(Math.round(num(d.數量) * useFactor(m) * 10000) / 10000) + ' ' + esc(useUnit(m)) : fmtN(d.數量)) + '</td><td class="small">' + esc(d.施工地點 || '—') + '</td><td class="small">' + esc(d.原因) + '</td><td class="small">' + esc(d.人員) + (d.施工單位 ? '<br><span class="muted">施工：' + esc(d.施工單位) + (d.施工人員 ? '（' + esc(d.施工人員) + '）' : '') + '</span>' : '') + '</td><td><button class="btn sm" onclick="delLeftDed(\'' + d.紀錄ID + '\')">取消</button></td></tr>'; }).join('') + '</tbody></table></div>';
 }
 function retFlush() { const ids = RET_Q.splice(0); if (ids.length) retOpen(ids); }
 /** 餘料待退回：同一種材料的餘料累計成一個總數（施工單位），點開可看是哪幾次領料剩下的 */
@@ -1232,7 +1233,7 @@ function rpOpen(mid, mode) {
     '<label>' + (mode === 'use' ? '實際施工量' : mode === 'ded' ? '扣除數量' : '退回數量') + '（' + (mode === 'ret' ? esc(m.單位) : uu) + '）</label><input class="inp" id="rpQ" type="number" step="any" min="0" inputmode="decimal" value="' + (mode === 'ret' ? Math.round(g.tot * 10000) / 10000 : mx) + '">' +
     (mode === 'ret' ? '<label>退回儲位</label><input class="inp" id="rpL" list="retLocs" value="' + esc(retLocOf(g.rs[0].t)) + '"><datalist id="retLocs">' + allLocations().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' : '') +
     (mode === 'ded' ? '<label>原因</label><select class="inp" id="rpR">' + DED_REASONS.map(x => '<option>' + esc(x) + '</option>').join('') + '</select>' : '') +
-    (mode === 'use' ? unitPicker('rp') : '') +
+    ((mode === 'use' || mode === 'ded') ? unitPicker('rp') : '') +
     '<div class="grid2" style="margin-top:10px"><div><label>日期</label><input type="date" class="inp" id="rpDate" value="' + today() + '" max="' + today() + '"></div><div><label>備註（選填）</label><input class="inp" id="rpNote"></div></div>' +
     '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="rpBtn" onclick="rpDo()">確認</button></div>', true);
 }
@@ -1242,6 +1243,7 @@ async function rpDo() {
   let need = mode === 'ret' ? v : Math.round(v / f * 10000) / 10000;   // 庫存單位
   const cap = mode === 'use' ? g.avail : g.tot; if (need > cap + 1e-6) return toast('超過餘料累計：最多 ' + fmtN(Math.round(cap * f * 10000) / 10000) + ' ' + useUnit(m), 'err');
   if (mode === 'ded' && (!RP.place || !RP.place.trim())) return toast('現場扣除請登記施工地點', 'err');
+  if (mode === 'ded' && !USE.unit) return toast('現場扣除請選擇施工單位（並勾選施工人員）', 'err');
   if (mode === 'use') { if (!RP.place || !RP.place.trim()) return toast('請填施工地點', 'err'); if (!USE.unit) return toast('請選擇施工單位', 'err'); }
   const jobs = [];
   for (const r of g.rs) { if (need < 1e-9) break; const room = mode === 'use' ? (r.t.領料單號 ? availLeft(r.t) : 0) : r.rem, take = Math.min(room, need); if (take < 1e-9) continue; need = Math.round((need - take) * 10000) / 10000; jobs.push({ r: r, take: Math.round(take * 10000) / 10000 }); }
@@ -1251,7 +1253,7 @@ async function rpDo() {
     let last;
     for (const j of jobs) {
       if (mode === 'ret') last = await call('returnLeft', { txnId: j.r.t.異動ID, qty: j.take, loc: loc, variants: lvSplit(j.r.lv, j.take), date: date, note: note });
-      else if (mode === 'ded') last = await call('deductLeft', { txnId: j.r.t.異動ID, qty: j.take, reason: reason, place: RP.place.trim(), variants: lvSplit(j.r.lv, j.take), date: date, note: note });
+      else if (mode === 'ded') last = await call('deductLeft', { txnId: j.r.t.異動ID, qty: j.take, reason: reason, place: RP.place.trim(), unit: USE.unit, workers: USE.workers, variants: lvSplit(j.r.lv, j.take), date: date, note: note });
       else last = await call('addUsage', { txnId: j.r.t.異動ID, place: RP.place.trim(), qty: j.take, actual: (f !== 1 || useUnit(m) !== m.單位) ? Math.round(j.take * f * 10000) / 10000 : 0, date: date, note: note || '餘料再施工', unit: USE.unit, workers: USE.workers });
     }
     if (last && last.__boot) setData(last.__boot); closeModal(); toast(mode === 'ret' ? '已退回庫存' : mode === 'ded' ? '已現場扣除' : '已登記施工，餘料同步扣除'); render();
