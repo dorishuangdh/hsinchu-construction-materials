@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-21.12';   // 前端版本
+const APP_VER = '2026-12-21.16';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -500,6 +500,9 @@ function leftoverOf(mid, site) {
       r.total -= num(t.數量) * f; const rv = pj(t.分項明細); if (rv) Object.keys(rv).forEach(k => r.v[k] = (r.v[k] || 0) - num(rv[k]) * f); return;
     }
     if (t.類型 !== '領出' || (site && t.工地 !== site)) return;
+    if (t.領料單號 && (useRegOf(t.異動ID).length || dedOf(t).length)) {   // 領料單：領出量 − 已登記施工／現場扣除的用量（退回庫存的餘料由上面的退料另扣）
+      r.total += num(t.數量) * f - expandSlipTxns([t]).reduce((x, e) => x + (e._left ? 0 : usedOf(e, m)), 0); return;
+    }
     r.total += num(t.數量) * f - usedOf(t, m);
     const iv = pj(t.分項明細) || {}, uv = usedVOf(t, m);
     if (uv) Object.keys(uv).forEach(k => { r.v[k] = (r.v[k] || 0) + num(iv[k]) * f - uv[k]; });
@@ -815,7 +818,8 @@ function rtVar(i, k, val) { RT[i].v[k] = val; }
 /** 數量直接選取庫存總數：有選存放位置就以該位置庫存為準，否則是全部庫存（有顏色分項則各顏色全數帶入） */
 function rtAll(i) {
   const l = RT[i], m = IX.mat[l.mid], st = stockOf(l.mid), vs = list(m.分項), loc = l.loc ? (locStockOf(l.mid)[l.loc] || 0) : st.total;
-  if (vs.length) { l.v = {}; vs.forEach(k => { if ((st.v[k] || 0) > 1e-9) l.v[k] = st.v[k]; }); } else l.qty = loc;
+  const bt = l.bat ? IX.bat[l.bat] : null, bv = bt ? (pj(bt.分項明細) || {}) : null;   // 已選進場批次：不超過該批數量
+  if (vs.length) { l.v = {}; vs.forEach(k => { const q = bv && Object.keys(bv).length ? Math.min(st.v[k] || 0, num(bv[k])) : (st.v[k] || 0); if (q > 1e-9) l.v[k] = q; }); } else l.qty = bt ? Math.min(loc, num(bt.數量)) : loc;
   rtDraw();
 }
 function rtDraw() {
@@ -826,7 +830,7 @@ function rtDraw() {
       (vs.length ? '<div class="row" style="gap:6px 12px;margin-top:6px">' + vs.map(k => '<label class="small" style="font-weight:400">' + esc(k) + '（存 ' + fmtN(st.v[k] || 0) + '）<br><input class="inp" type="number" step="any" min="0" inputmode="decimal" style="width:84px;text-align:right" value="' + esc(l.v[k] || '') + '" oninput="rtVar(' + i + ',this.dataset.k,this.value)" data-k="' + esc(k) + '"></label>').join('') + '<button class="btn sm" type="button" onclick="rtAll(' + i + ')">全部庫存</button></div>'
         : '<div class="row" style="gap:8px;margin-top:6px;align-items:center"><input class="inp" type="number" step="any" min="0" inputmode="decimal" style="width:110px;text-align:right" placeholder="退貨數量" value="' + esc(l.qty) + '" oninput="rtLine(' + i + ',\'qty\',this.value)"><b class="small">' + esc(m.單位) + '</b><button class="btn sm" type="button" onclick="rtAll(' + i + ')">全部庫存（' + fmtN(l.loc ? (locStockOf(l.mid)[l.loc] || 0) : st.total) + '）</button></div>') +
       '<div class="grid2" style="margin-top:6px">' + (locs.length ? '<select class="inp" onchange="rtLine(' + i + ',\'loc\',this.value);rtDraw()"><option value="">儲位：不指定</option>' + locs.map(([k, v]) => '<option value="' + esc(k) + '"' + (l.loc === k ? ' selected' : '') + '>' + esc(k || '（未指定位置）') + '（存 ' + fmtN(v) + '）</option>').join('') + '</select>' : '<span></span>') +
-      (bats.length ? '<select class="inp" onchange="rtLine(' + i + ',\'bat\',this.value)"><option value="">進場批次：不指定</option>' + bats.map(b => '<option value="' + b.批次ID + '"' + (l.bat === b.批次ID ? ' selected' : '') + '>進場 ' + esc(b.進場日期) + '　' + fmtN(b.數量) + ' ' + esc(m.單位) + (billedOf(b) ? '　⚠ 已請款' : '') + '</option>').join('') + '</select>' : '<span></span>') + '</div></div>'; }).join('');
+      (bats.length ? '<select class="inp" onchange="rtLine(' + i + ',\'bat\',this.value)"><option value="">進場批次（必選）</option>' + bats.map(b => '<option value="' + b.批次ID + '"' + (l.bat === b.批次ID ? ' selected' : '') + '>進場 ' + esc(b.進場日期) + '　' + fmtN(b.數量) + ' ' + esc(m.單位) + (billedOf(b) ? '　⚠ 已請款' : '') + '</option>').join('') + '</select>' : '<span></span>') + '</div></div>'; }).join('');
   box.innerHTML = (lines || '<div class="empty" style="margin:8px 0">還沒有品項，請由上方選擇材料加入</div>') +
     '<div class="grid2"><div><label>退貨原因（必填）</label><select class="inp" id="rtReason"><option value="">— 請選擇 —</option>' + RT_REASONS.map(x => '<option' + (x === RT_KEEP.reason ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div><div><label>退貨日期</label><input type="date" class="inp" id="rtDate" value="' + (RT_KEEP.date || today()) + '" max="' + today() + '"></div></div>' +
     '<div class="grid2"><div><label>廠商（選填）</label><input class="inp" id="rtVendor" value="' + esc(RT_KEEP.vendor || '') + '"></div><div><label>備註（選填）</label><input class="inp" id="rtNote" value="' + esc(RT_KEEP.note || '') + '"></div></div>' +
@@ -844,6 +848,7 @@ async function rtSubmit() {
     if (!(qty > 0)) return toast('「' + label(m) + '」請填退貨數量', 'err');
     if (qty > st.total + 1e-9) return toast('「' + label(m) + '」庫存不足：目前 ' + fmtN(st.total) + ' ' + m.單位, 'err');
     if (l.loc && qty > (locStockOf(l.mid)[l.loc] || 0) + 1e-9) return toast('「' + label(m) + '」在「' + l.loc + '」庫存不足', 'err');
+    if (!l.bat && (IX.bBy[l.mid] || []).some(x => num(x.數量) > 1e-9)) return toast('「' + label(m) + '」請選擇退貨的進場批次', 'err');
     const b = l.bat ? IX.bat[l.bat] : null; if (b && qty > num(b.數量) + 1e-9) return toast('「' + label(m) + '」退貨數量超過這批進場的數量（' + fmtN(b.數量) + '）', 'err');
     lines.push({ materialId: l.mid, qty: qty, variants: variants, location: l.loc, batchId: l.bat }); sum.push('<div>' + esc(label(m)) + '　退 <b>' + fmtN(qty) + ' ' + esc(m.單位) + '</b>' + (b && billedOf(b) ? ' <span class="chip bad">⚠ 該批已請款</span>' : '') + '</div>'); }
   const pl = { lines: lines, reason: reason, vendor: $('#rtVendor').value, note: $('#rtNote').value, date: $('#rtDate').value };   // 確認視窗會蓋掉本視窗，先讀好
@@ -943,7 +948,7 @@ function stkSame(a) {
 /** 版本比較（格式 YYYY-MM-DD.N） */
 const verLt = (a, b) => { const f = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/); return m ? [+m[1], +m[2], +m[3], +m[4]] : [0, 0, 0, 0]; }, x = f(a), y = f(b); for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
 async function stkApply() {
-  if (verLt(D.version, '2026-12-21.6')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
+  if (verLt(D.version, '2026-12-21.10')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
   const ch = stkChanges(); if (!ch.length) return toast('沒有差異需要調整', 'err');
   const dOf = m => stkVars(m).length ? stkVDiffs(m) : null;
   const up = ch.filter(m => stkDiff(m) > 1e-9).length, dn = ch.filter(m => stkDiff(m) < -1e-9).length;   // 以總數的盤盈虧為準
@@ -971,12 +976,13 @@ function excessOf(t) { const m = IX.mat[t.物料ID], f = useFactor(m); return us
 /** 還能登記（再領用）的量＝尚未登記的餘料，已退回庫存的先沖掉；沒退回的餘料可以隨時再登記到別的施工地點 */
 function availLeft(t) { return Math.max(0, Math.round((useLeft(t) - Math.max(0, retDone(t) - excessOf(t))) * 10000) / 10000); }
 /** 紀錄表用：領料單的領出若沒填施工地點，依「施工地點登記」拆成各地點的用量，剩下的仍算未記施工地點 */
+/** 領料單領出但還沒登記任何施工地點（也沒現場扣除）：尚未施工，不算已施工 */
+const slipPending = t => !!t.領料單號 && t.類型 === '領出' && !String(t.施工地點 || '').trim() && useNeeds(IX.mat[t.物料ID]) && !useRegOf(t.異動ID).length && !dedOf(t).length;
 function expandSlipTxns(ts) {
-  if (!(D.usages || []).length && !(D.leftDeds || []).length) return ts;
   const out = [], who = x => (x.施工單位 ? x.施工單位 + (x.施工人員 ? '（' + x.施工人員 + '）' : '') : '');
   ts.forEach(t => {
     if (!t.領料單號 || String(t.施工地點 || '').trim() || t.類型 !== '領出') return out.push(t);
-    const us = useRegOf(t.異動ID), ds = dedOf(t); if (!us.length && !ds.length) return out.push(t);
+    const us = useRegOf(t.異動ID), ds = dedOf(t); if (!us.length && !ds.length) return useNeeds(IX.mat[t.物料ID]) ? undefined : out.push(t);   // 還沒登記的領料單不算施工；配件免登記，照原樣計入
     let R = retDone(t);   // 已退回庫存或現場扣除的餘料（庫存單位）：先沖回各登記處的餘料
     const m0 = IX.mat[t.物料ID], f0 = useFactor(m0);
     // 施工地點登記：每個地點一列，施工人員＝登記時選的施工單位（人員）
@@ -2197,7 +2203,8 @@ function arrivedOf(m) { return stockOf(m.物料ID).inQ * useFactor(m); }
 function builtOf(mid) {
   const m = IX.mat[mid];
   // 只算領出（施工紀錄上的實際使用量）；「期初區域用量補登」只是把用量分配到地點，不重複計入施工進度
-  return (IX.tBy[mid] || []).filter(t => t.類型 === '領出').reduce((a, t) => a + usedOf(t, m), 0);
+  // 領料單的領出依「施工地點登記／現場扣除」展開（沒用掉的餘料不算施工），與進場與施工紀錄表同一口徑
+  return expandSlipTxns((IX.tBy[mid] || []).filter(t => t.類型 === '領出')).reduce((a, t) => a + (t._left ? 0 : usedOf(t, m)), 0);
 }
 function progOf(m) {
   const c = num(m.合約數量), w = woQty(m), t = c + w, b = builtOf(m.物料ID);   // 進度＝已施工 ÷（合約數量＋工聯單數量）
@@ -2834,7 +2841,7 @@ function raTxnList(r, m) {
   if (!ts.length) return '<div class="muted small">沒有明細</div>';
   return '<div class="tbl"><table><thead><tr><th>時間</th><th>類型</th><th class="num">扣料</th><th class="num">實際使用</th><th>人員</th><th>施工單位／人員</th><th>單號</th></tr></thead><tbody>' + ts.map(t => {
     const us = useRegOf(t.異動ID).filter(u => !String(t.施工地點 || '').trim() || u.施工地點 === t.施工地點);
-    return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td><span class="chip ' + (t.類型 === '區域分配' ? 'pri' : t._ded ? 'ok' : 'warn') + '">' + (t.類型 === '區域分配' ? '期初補登' : t._ded ? '餘料扣除・' + esc(t._ded) : t._left ? '尚未登記地點' : '領出') + '</span></td><td class="num">' + (num(t.數量) > 0 ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') : '<span class="muted">未扣料</span>') + '</td><td class="num">' + fmtN(usedOf(t, m)) + ' ' + esc(uu) + '</td><td class="small">' + esc(t.人員) + '</td><td class="small">' +
+    return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td><span class="chip ' + (t._allocOut ? 'pri' : t.類型 === '區域分配' ? 'pri' : t._ded ? 'ok' : 'warn') + '">' + (t._allocOut ? '已補登分配至 ' + esc(t.施工地點) : t.類型 === '區域分配' ? '期初補登' : t._ded ? '餘料扣除・' + esc(t._ded) : t._left ? '尚未登記地點' : '領出') + '</span></td><td class="num">' + (t._allocOut ? (t.數量 !== 0 ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') : '<span class="muted">—</span>') : num(t.數量) > 0 ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') : '<span class="muted">未扣料</span>') + '</td><td class="num">' + fmtN(t._allocOut ? t._u : usedOf(t, m)) + ' ' + esc(uu) + '</td><td class="small">' + esc(t.人員) + '</td><td class="small">' +
       esc(t._x ? (t._left ? '' : t.人員) : us.map(u => [u.施工單位, u.施工人員 ? '（' + u.施工人員 + '）' : ''].join('')).join('、')) + '</td><td class="small muted">' + esc(t.領料單號 || '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
 }
 function recordArea() {
@@ -2860,6 +2867,7 @@ function recordArea() {
     if (!ukey) return;
     const r = areas[ukey].mats[t.物料ID], m = IX.mat[t.物料ID];
     r.qty -= num(t.數量); r.used -= usedOf(t, m);
+    r.txns.push(Object.assign({}, t, { _allocOut: 1, 數量: -num(t.數量), _u: -usedOf(t, m) })); r.n++; areas[ukey].n++;   // 明細也列出已分配走的量，筆數與數量才對得上
   });
   Object.keys(areas).forEach(k => {
     const a = areas[k];
@@ -2935,13 +2943,13 @@ function recordArea() {
 /** 補登期初區域用量：拆解「可分配」怎麼來的。upTo＝截至日期（之後的領出不算期初） */
 function allocInfo(mid, upTo) {
   const ts = IX.tBy[mid] || [], outs = ts.filter(t => t.類型 === '領出');
-  const d = t => String(t.時間 || '').slice(0, 10), noPl = t => !String(t.施工地點 || '').trim();
+  const d = t => String(t.時間 || '').slice(0, 10), noPl = t => !String(t.施工地點 || '').trim() && !(t.領料單號 && (useRegOf(t.異動ID).length || dedOf(t).length || slipPending(t)));   // 領料單已登記施工地點／現場扣除的，算「已記地點」
   const sum = a => a.reduce((x, t) => x + num(t.數量), 0);
   const placed = outs.filter(t => !noPl(t)), late = outs.filter(t => noPl(t) && upTo && d(t) > upTo), base = outs.filter(t => noPl(t) && !(upTo && d(t) > upTo));
   const allocs = ts.filter(t => t.類型 === '區域分配');
   const noDeduct = outs.filter(t => !(num(t.數量) > 0) && num(t.實際用量) > 0);
   const r = { total: sum(outs), nOut: outs.length, placed: sum(placed), nPlaced: placed.length, late: sum(late), nLate: late.length, base: sum(base), nBase: base.length,
-    alloc: sum(allocs), nAlloc: allocs.length, noDeduct: noDeduct.length, outs: outs, allocs: allocs };
+    pend: sum(outs.filter(slipPending)), nPend: outs.filter(slipPending).length, alloc: sum(allocs), nAlloc: allocs.length, noDeduct: noDeduct.length, outs: outs, allocs: allocs };
   r.avail = Math.max(0, r.base - r.alloc);
   // 未扣料（數量 0、只填實際使用量，例如不足一卷的電線）：以實際使用量另計可分配量
   const m0 = IX.mat[mid], uSum = a => a.reduce((x, t) => x + usedOf(t, m0), 0), zero = t => !(num(t.數量) > 0);
@@ -2990,19 +2998,24 @@ function alDraw() {
   alSum();
 }
 function alSum() {
-  const need = {}, needU = {};
-  AL.rows.forEach(r => { if (r.mid && num(r.qty) > 0) need[r.mid] = (need[r.mid] || 0) + num(r.qty); else if (r.mid && num(r.used) > 0) needU[r.mid] = (needU[r.mid] || 0) + num(r.used); });
-  const over = Object.keys(need).filter(id => need[id] > unplacedOf(id) + 1e-9).concat(Object.keys(needU).filter(id => needU[id] > unplacedU(id) + 1e-9));
+  // 依列順序模擬分配：填數量＝扣料數量；只填實際使用＝先用未扣料用量，不夠再折成扣料數量（可不足一卷）
+  const need = {}, pool = {}, over = [];
+  AL.rows.forEach(r => { if (!r.mid) return; const m = IX.mat[r.mid], I = allocInfo(r.mid, AL.upTo), P = pool[r.mid] || (pool[r.mid] = { A: I.avail, U: I.uAvail }), f = useFactor(m);
+    if (num(r.qty) > 0) { need[r.mid] = (need[r.mid] || 0) + num(r.qty); P.A -= num(r.qty); }
+    else if (num(r.used) > 0) { let x = num(r.used); const u1 = Math.min(x, P.U); P.U -= u1; x -= u1; if (x > 1e-9) { need[r.mid] = (need[r.mid] || 0) + x / f; P.A -= x / f; } }
+    if (P.A < -1e-6 && over.indexOf(r.mid) < 0) over.push(r.mid); });
   const picked = uniq(AL.rows.map(r => r.mid).filter(Boolean));
   $('#alSum').innerHTML = picked.length
-    ? picked.map(id => { const m = IX.mat[id], u = esc(m.單位), I = allocInfo(id, AL.upTo), n = need[id] || 0, rest = I.avail - n;
-        return '<div style="margin-bottom:8px"><b>' + esc(label(m)) + '</b>：' + (n ? '本次 ' + fmtN(n) + ' ' + u + '，' + (rest < -1e-9 ? '<span style="color:var(--bad)">超過可分配量 ' + fmtN(-rest) + '</span>' : '剩餘未分配 ' + fmtN(rest) + ' ' + u) : '可分配 ' + fmtN(I.avail) + ' ' + u) +
+    ? picked.map(id => { const m = IX.mat[id], u = esc(m.單位), I = allocInfo(id, AL.upTo), n = need[id] || 0, rest = pool[id] ? pool[id].A : I.avail;
+        return '<div style="margin-bottom:8px"><b>' + esc(label(m)) + '</b>：' + (n ? '本次 ' + fmtN(Math.round(n * 10000) / 10000) + ' ' + u + '，' + (rest < -1e-9 ? '<span style="color:var(--bad)">超過可分配量 ' + fmtN(-rest) + '</span>' : '剩餘未分配 ' + fmtN(rest) + ' ' + u) : '可分配 ' + fmtN(I.avail) + ' ' + u) +
           '<div class="muted">異動紀錄領出（扣料）共 ' + fmtN(I.total) + ' ' + u + '（' + I.nOut + ' 筆）' +
           (I.placed ? '　－ 已記施工地點 ' + fmtN(I.placed) + '（' + I.nPlaced + ' 筆，已算在各區域）' : '') +
+          (I.pend ? '　－ 領料單尚未登記施工地點 ' + fmtN(I.pend) + '（' + I.nPend + ' 筆，到「施工地點登記」處理）' : '') +
           (I.late ? '　－ 截至日期之後 ' + fmtN(I.late) + '（' + I.nLate + ' 筆）' : '') +
           (I.alloc ? '　－ 先前已補登 ' + fmtN(I.alloc) + '（' + I.nAlloc + ' 筆）' : '') +
           '　＝ 可分配 ' + fmtN(I.avail) + ' ' + u +
-          (I.noDeduct ? '<br>另有 ' + I.noDeduct + ' 筆只填實際使用量、未扣料（例如不足一卷）' + (I.uAvail > 1e-9 ? '，尚有 <b>' + fmtN(I.uAvail) + ' ' + esc(useUnit(m)) + '</b> 可分配：這類請「數量」留空，只填右邊「實際使用」。' : '，已全部分配完畢。') : '') +
+          (I.noDeduct ? '<br>另有 ' + I.noDeduct + ' 筆只填實際使用量、未扣料（例如不足一卷）' + (I.uAvail > 1e-9 ? '，尚有 <b>' + fmtN(I.uAvail) + ' ' + esc(useUnit(m)) + '</b> 可分配' : '，已全部分配完畢') + '。' : '') +
+          (useFactor(m) !== 1 ? '<br>不足一' + esc(m.單位) + '的用量：「數量」留空、只填右邊「實際使用」（' + esc(useUnit(m)) + '），系統會自動折算成扣料數量。' : '') +
           '　<a href="#" onclick="alDetail(\'' + id + '\');return false">看明細</a></div></div>'; }).join('')
     : '選好材料後，這裡會列出可分配數量的計算方式（與異動紀錄對照）。';
   $('#alSave').disabled = over.length > 0;
@@ -3112,8 +3125,9 @@ function recordDetail(m) {
     bs.filter(b => b.進場日期 < ((init[0] || {}).時間 || '').slice(0, 10)).map(bRow).join('') + '</tbody></table>' : '<div class="muted small">尚無進場紀錄</div>');
   function bRow(b) {
       const ds = IX.dBy[b.批次ID] || [], got = ds.filter(d => !MISSING(d)).length;
-      const trk = b.自檢追蹤 === '是' ? (D.docs ? '<span class="chip ' + (got === ds.length && ds.length ? 'ok' : 'warn') + '">' + got + '／' + ds.length + ' 已收集</span>' : '') + stageChip(stageOf(b)) : '<span class="chip">不追蹤</span>';
-      return '<tr><td>' + esc(b.進場日期) + '</td><td class="num">' + fmtN(b.數量) + '</td><td class="small">' + esc(vText(pj(b.分項明細))) + '</td><td>' + esc(b.存放位置) + '</td><td>' + esc(b.人員) + '</td><td>' + trk + '</td></tr>';
+      const rtn = (IX.tBy[b.物料ID] || []).filter(t => t.類型 === '退貨' && t.退貨批次 === b.批次ID).reduce((a, t) => a + num(t.數量), 0), gone = rtn > 0 && num(b.數量) <= 1e-9;
+      const trk = gone ? '<span class="chip bad">已退貨</span>' : b.自檢追蹤 === '是' ? (D.docs ? '<span class="chip ' + (got === ds.length && ds.length ? 'ok' : 'warn') + '">' + got + '／' + ds.length + ' 已收集</span>' : '') + stageChip(stageOf(b)) : '<span class="chip">不追蹤</span>';
+      return '<tr><td>' + esc(b.進場日期) + '</td><td class="num">' + fmtN(b.數量) + (rtn > 0 ? '<br><span class="small muted">原進 ' + fmtN(num(b.數量) + rtn) + '，退貨 ' + fmtN(rtn) + '</span>' : '') + '</td><td class="small">' + esc(vText(pj(b.分項明細))) + '</td><td>' + esc(b.存放位置) + '</td><td>' + esc(b.人員) + '</td><td>' + trk + '</td></tr>';
   }
   const uu = useUnit(m);
   const rdSum = outs.reduce((a, t) => a + num(t.數量), 0), rdUsed = outs.reduce((a, t) => a + (t._left ? 0 : usedOf(t, m)), 0);
@@ -3402,9 +3416,9 @@ const MISSING = d => d.狀態 === '未收集' || d.狀態 === '需補正' || d.�
 const DOC_CLS = { '未收集': 's0', '已收集': 's1', '需補正': 's4' };
 const docSt = d => (D.statuses || []).indexOf(d.狀態) >= 0 ? d.狀態 : (d.狀態 === '退件' ? '需補正' : '已收集');   // 舊資料相容
 function trackedMats() {
-  return matsSorted(m => m.需自檢 === '是' || (IX.bBy[m.物料ID] || []).some(b => b.自檢追蹤 === '是'));
+  return matsSorted(m => m.需自檢 === '是' || (IX.bBy[m.物料ID] || []).some(b => b.自檢追蹤 === '是' && num(b.數量) > 1e-9));
 }
-function batchesTracked(mid) { return (IX.bBy[mid] || []).filter(b => b.自檢追蹤 === '是'); }
+function batchesTracked(mid) { return (IX.bBy[mid] || []).filter(b => b.自檢追蹤 === '是' && num(b.數量) > 1e-9); }   // 整批退光的批次不再追蹤
 function docsOfMat(mid) { return [].concat(...batchesTracked(mid).map(b => IX.dBy[b.批次ID] || [])); }
 
 /* 送審流程（每一批進場一套）：尚未檢驗 → 品管查驗 → 資料送審 → 監造查驗 → 紀錄送查 → 已完成；任一階段可退件 */
@@ -3560,7 +3574,7 @@ function linkedDocs(d) {
   if (!isShareDoc(d.文件項目)) return [];
   const b = IX.bat[d.批次ID]; if (!b) return [];
   const seller = sellerOf(IX.mat[b.物料ID]); if (!seller) return [];
-  return (D.batches || []).filter(x => x.批次ID !== b.批次ID && x.自檢追蹤 === '是' && x.進場日期 === b.進場日期 && sellerOf(IX.mat[x.物料ID]) === seller)
+  return (D.batches || []).filter(x => x.批次ID !== b.批次ID && x.自檢追蹤 === '是' && num(x.數量) > 1e-9 && x.進場日期 === b.進場日期 && sellerOf(IX.mat[x.物料ID]) === seller)
     .map(x => (IX.dBy[x.批次ID] || []).find(y => y.文件項目 === d.文件項目)).filter(Boolean);
 }
 /** 文件提供者：「原廠」換成購買流程中的原廠名稱，方便直接聯絡 */
