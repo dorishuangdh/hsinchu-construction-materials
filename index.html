@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-21.8';   // 前端版本
+const APP_VER = '2026-12-21.10';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -972,15 +972,18 @@ function excessOf(t) { const m = IX.mat[t.物料ID], f = useFactor(m); return us
 function availLeft(t) { return Math.max(0, Math.round((useLeft(t) - Math.max(0, retDone(t) - excessOf(t))) * 10000) / 10000); }
 /** 紀錄表用：領料單的領出若沒填施工地點，依「施工地點登記」拆成各地點的用量，剩下的仍算未記施工地點 */
 function expandSlipTxns(ts) {
-  if (!(D.usages || []).length) return ts;
-  const out = [];
+  if (!(D.usages || []).length && !(D.leftDeds || []).length) return ts;
+  const out = [], who = x => (x.施工單位 ? x.施工單位 + (x.施工人員 ? '（' + x.施工人員 + '）' : '') : '');
   ts.forEach(t => {
     if (!t.領料單號 || String(t.施工地點 || '').trim() || t.類型 !== '領出') return out.push(t);
-    const us = useRegOf(t.異動ID); if (!us.length) return out.push(t);
-    let R = retDone(t);   // 已退回庫存的餘料（庫存單位）：先沖回各登記處的餘料
+    const us = useRegOf(t.異動ID), ds = dedOf(t); if (!us.length && !ds.length) return out.push(t);
+    let R = retDone(t);   // 已退回庫存或現場扣除的餘料（庫存單位）：先沖回各登記處的餘料
     const m0 = IX.mat[t.物料ID], f0 = useFactor(m0);
-    us.forEach(u => { const take = Math.min(R, Math.max(0, num(u.數量) - useActOf(u, m0) / f0)); R -= take; out.push(Object.assign({}, t, { _x: 1, 施工地點: u.施工地點, 數量: Math.round((num(u.數量) - take) * 10000) / 10000, 實際用量: num(u.實際用量) > 0 ? u.實際用量 : '', 實際用量明細: '', 分項明細: '' })); });
-    const left = Math.max(0, useLeft(t) - Math.min(R, useLeft(t))); if (left > 1e-9) out.push(Object.assign({}, t, { _x: 1, 數量: left, 實際用量: '', 實際用量明細: '', 分項明細: '' }));
+    // 施工地點登記：每個地點一列，施工人員＝登記時選的施工單位（人員）
+    us.forEach(u => { const take = Math.min(R, Math.max(0, num(u.數量) - useActOf(u, m0) / f0)); R -= take; out.push(Object.assign({}, t, { _x: 1, 時間: String(u.時間 || t.時間), 施工地點: u.施工地點, 人員: who(u) || t.人員, 數量: Math.round((num(u.數量) - take) * 10000) / 10000, 實際用量: num(u.實際用量) > 0 ? u.實際用量 : '', 實際用量明細: '', 分項明細: '' })); });
+    // 餘料現場扣除：在登記的施工地點用掉／留用，也算一筆施工紀錄
+    ds.forEach(d => out.push(Object.assign({}, t, { _x: 1, _ded: d.原因 || '現場扣除', 時間: String(d.時間 || t.時間), 施工地點: d.施工地點, 人員: who(d) || d.人員 || t.人員, 數量: num(d.數量), 實際用量: Math.round(num(d.數量) * f0 * 10000) / 10000, 實際用量明細: '', 分項明細: d.分項明細 || '' })));
+    // 未登記的餘料尚未使用，不列入施工紀錄
   });
   return out;
 }
@@ -2831,8 +2834,8 @@ function raTxnList(r, m) {
   if (!ts.length) return '<div class="muted small">沒有明細</div>';
   return '<div class="tbl"><table><thead><tr><th>時間</th><th>類型</th><th class="num">扣料</th><th class="num">實際使用</th><th>人員</th><th>施工單位／人員</th><th>單號</th></tr></thead><tbody>' + ts.map(t => {
     const us = useRegOf(t.異動ID).filter(u => !String(t.施工地點 || '').trim() || u.施工地點 === t.施工地點);
-    return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td><span class="chip ' + (t.類型 === '區域分配' ? 'pri' : 'warn') + '">' + (t.類型 === '區域分配' ? '期初補登' : '領出') + '</span></td><td class="num">' + (num(t.數量) > 0 ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') : '<span class="muted">未扣料</span>') + '</td><td class="num">' + fmtN(usedOf(t, m)) + ' ' + esc(uu) + '</td><td class="small">' + esc(t.人員) + '</td><td class="small">' +
-      esc(us.map(u => [u.施工單位, u.施工人員 ? '（' + u.施工人員 + '）' : ''].join('')).join('、')) + '</td><td class="small muted">' + esc(t.領料單號 || '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td><span class="chip ' + (t.類型 === '區域分配' ? 'pri' : t._ded ? 'ok' : 'warn') + '">' + (t.類型 === '區域分配' ? '期初補登' : t._ded ? '餘料扣除・' + esc(t._ded) : t._left ? '尚未登記地點' : '領出') + '</span></td><td class="num">' + (num(t.數量) > 0 ? fmtN(t.數量) + ' ' + esc(m ? m.單位 : '') : '<span class="muted">未扣料</span>') + '</td><td class="num">' + fmtN(usedOf(t, m)) + ' ' + esc(uu) + '</td><td class="small">' + esc(t.人員) + '</td><td class="small">' +
+      esc(t._x ? (t._left ? '' : t.人員) : us.map(u => [u.施工單位, u.施工人員 ? '（' + u.施工人員 + '）' : ''].join('')).join('、')) + '</td><td class="small muted">' + esc(t.領料單號 || '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
 }
 function recordArea() {
   const site = UI.raSite || '', q = (UI.raQ || '').trim().toLowerCase(), f = UI.raF || '', t2 = UI.raT || '', by = UI.raBy || 'area';
@@ -2847,7 +2850,7 @@ function recordArea() {
     const a = areas[key] || (areas[key] = { site: t.工地 || '（未填工地）', place: t.施工地點 || '（未填施工地點）', mats: {}, n: 0, last: '' });
     const r = a.mats[t.物料ID] || (a.mats[t.物料ID] = { id: t.物料ID, name: t.物料名稱, qty: 0, used: 0, v: {}, n: 0, txns: [] });
     if (t.類型 === '退料') { r.qty -= num(t.數量); return; }   // 餘料退回庫存：沖減扣料數量
-    r.txns.push(t); r.qty += num(t.數量); r.used += usedOf(t, IX.mat[t.物料ID]); r.n++;
+    r.txns.push(t); r.qty += num(t.數量); r.used += t._left ? 0 : usedOf(t, IX.mat[t.物料ID]); r.n++;
     const uvv = usedVOf(t, IX.mat[t.物料ID]); if (uvv) { r.uv = r.uv || {}; Object.keys(uvv).forEach(k => r.uv[k] = (r.uv[k] || 0) + uvv[k]); } a.n++; if (t.時間 > a.last) a.last = t.時間;
     const o = pj(t.分項明細); if (o) Object.keys(o).forEach(k => r.v[k] = (r.v[k] || 0) + num(o[k]));
   });
@@ -3114,13 +3117,13 @@ function recordDetail(m) {
       return '<tr><td>' + esc(b.進場日期) + '</td><td class="num">' + fmtN(b.數量) + '</td><td class="small">' + esc(vText(pj(b.分項明細))) + '</td><td>' + esc(b.存放位置) + '</td><td>' + esc(b.人員) + '</td><td>' + trk + '</td></tr>';
   }
   const uu = useUnit(m);
-  const rdSum = outs.reduce((a, t) => a + num(t.數量), 0), rdUsed = outs.reduce((a, t) => a + usedOf(t, m), 0);
+  const rdSum = outs.reduce((a, t) => a + num(t.數量), 0), rdUsed = outs.reduce((a, t) => a + (t._left ? 0 : usedOf(t, m)), 0);
   h += '<h3>施工紀錄</h3>' + (rdPlaces.length ? '<div class="row" style="margin:0 0 6px"><span class="small muted">只看施工地點</span><select class="inp" style="width:auto;min-width:150px" onclick="event.stopPropagation()" onchange="UI.rdP[\'' + m.物料ID + '\']=this.value;render()"><option value="">全部地點（' + outsAll.length + ' 筆）</option>' +
     rdPlaces.concat(outsAll.some(t => !String(t.施工地點 || '').trim()) ? ['（未記）'] : []).map(x => '<option' + (x === rdP ? ' selected' : '') + ' value="' + esc(x) + '">' + esc(x) + '</option>').join('') + '</select>' +
     (rdP ? '<span class="small">共 ' + outs.length + ' 筆・扣料 <b>' + fmtN(rdSum) + '</b> ' + esc(m.單位) + '・實際使用 <b>' + fmtN(rdUsed) + '</b> ' + esc(useUnit(m)) + '</span>' : '') + '</div>' : '') + (outs.length ? '<div class="tbl"><table><thead><tr><th>時間</th><th class="num">扣料</th><th>分項</th><th class="num">實際使用</th><th class="num">現場餘料</th><th>工地</th><th>施工地點</th><th>人員</th></tr></thead><tbody>' +
-    outs.map(t => { const u = usedOf(t, m), left = num(t.數量) * useFactor(m) - u;
+    outs.map(t => { const u = t._left ? 0 : usedOf(t, m), left = num(t.數量) * useFactor(m) - u;
       return '<tr><td class="small">' + esc(t.時間.slice(0, 16)) + '</td><td class="num">' + (num(t.數量) > 0 ? fmtN(t.數量) + ' ' + esc(m.單位) : '<span class="muted">未扣料</span>') + '</td><td class="small">' + esc(vUseText(t, m)) + '</td>' +
-        '<td class="num">' + fmtN(u) + ' ' + esc(uu) + (num(t.實際用量) > 0 ? '' : '<br><span class="muted small">全數使用</span>') + '</td><td class="num">' + (left > 1e-9 ? '<span style="color:var(--warn)">' + fmtN(left) + ' ' + esc(uu) + '</span>' : left < -1e-9 ? '<span style="color:var(--pri)">用餘料 ' + fmtN(-left) + ' ' + esc(uu) + '</span>' : '—') + '</td>' +
+        '<td class="num">' + (t._left ? '<span class="muted small">尚未登記施工地點</span>' : fmtN(u) + ' ' + esc(uu) + (t._ded ? '<br><span class="muted small">現場扣除・' + esc(t._ded) + '</span>' : num(t.實際用量) > 0 ? '' : '<br><span class="muted small">全數使用</span>')) + '</td><td class="num">' + (left > 1e-9 ? '<span style="color:var(--warn)">' + fmtN(left) + ' ' + esc(uu) + '</span>' : left < -1e-9 ? '<span style="color:var(--pri)">用餘料 ' + fmtN(-left) + ' ' + esc(uu) + '</span>' : '—') + '</td>' +
         '<td>' + esc(t.工地) + '</td><td>' + esc(t.施工地點) + '</td><td>' + esc(t.人員) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
     '' : '<div class="muted small">尚無施工紀錄</div>');
   if (allocs.length) h += '<h3>期初區域用量（補登，不影響庫存）</h3><table><thead><tr><th>截至</th><th class="num">數量</th><th class="num">實際使用</th><th>工地</th><th>施工地點</th><th>登錄</th></tr></thead><tbody>' +
