@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-22.2';   // 前端版本
+const APP_VER = '2026-12-22.3';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -950,7 +950,7 @@ function stkSame(a) {
 /** 版本比較（格式 YYYY-MM-DD.N） */
 const verLt = (a, b) => { const f = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/); return m ? [+m[1], +m[2], +m[3], +m[4]] : [0, 0, 0, 0]; }, x = f(a), y = f(b); for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
 async function stkApply() {
-  if (verLt(D.version, '2026-12-22.1')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-14.20 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
+  if (verLt(D.version, '2026-12-22.3')) return toast('後端 Code.gs 還不是最新版（目前 ' + (D.version || '舊版') + '，需要 2026-12-22.3 以上）。請先更新並重新部署 Code.gs，盤點才會讓總數等於分項加總', 'err');
   const ch = stkChanges(); if (!ch.length) return toast('沒有差異需要調整', 'err');
   const dOf = m => stkVars(m).length ? stkVDiffs(m) : null;
   const up = ch.filter(m => stkDiff(m) > 1e-9).length, dn = ch.filter(m => stkDiff(m) < -1e-9).length;   // 以總數的盤盈虧為準
@@ -3476,6 +3476,16 @@ const stageChip = (s, pre) => '<span class="chip ' + (STAGE_CHIP[s] || '') + '">
 PAGES.inspect = () => foldPage('inspect');
 PAGES.review = () => foldPage('review');
 
+async function mergePoBatches() {
+  if (!await ask('合併同請購單批次', { msg: '檢查所有進場批次：同一張請購單、同一物料（例如同規格、不同分項）分成多批的，自檢追蹤併成最早的一批，數量加總，自檢文件一併合併。確定執行？', ok: '檢查並合併' })) return;
+  try { const d = await run('mergePoBatches', {}), g = (d && d.result && d.result.groups) || [];
+    if (!g.length) return toast('沒有需要合併的批次');
+    const ok = g.filter(x => x.merged), sk = g.filter(x => x.skipped);
+    openModal('<h2>合併結果</h2>' + (ok.length ? '<p>已合併 <b>' + ok.length + '</b> 組：</p><ul>' + ok.map(x => '<li>' + esc(x.物料) + '（' + esc(x.請購單號) + '）：' + x.merged + ' 批 → 1 批，合計 ' + fmtN(x.qty) + '</li>').join('') + '</ul>' : '') +
+      (sk.length ? '<p class="muted">未合併：</p><ul>' + sk.map(x => '<li>' + esc(x.物料) + '（' + esc(x.請購單號) + '）：' + esc(x.skipped) + '</li>').join('') + '</ul>' : '') +
+      '<div class="row end"><button class="btn pri" onclick="closeModal()">關閉</button></div>');
+    render(); } catch (e) { }
+}
 function foldPage(mode) {
   const rv = mode === 'review';
   const q = UI.inQ || '';
@@ -3502,7 +3512,7 @@ function foldPage(mode) {
        ['缺件', miss], ['已收集', allD.length - miss]];
 
   let html = '<div class="card"><div class="row"><h2 style="margin:0">' + (rv ? '送審進度' : '自檢追蹤（缺件清單）') + '</h2><span class="sp"></span>' +
-    (rv ? '' : '<button class="btn sm" onclick="openMissExport()">⬇ 匯出缺件 Excel</button>' + (can('inspect') ? '<button class="btn sm" onclick="openDocSetup()">⚙ 收集文件設定</button>' : '')) +
+    (rv ? '' : '<button class="btn sm" onclick="openMissExport()">⬇ 匯出缺件 Excel</button>' + (can('inspect') ? '<button class="btn sm" onclick="openDocSetup()">⚙ 收集文件設定</button><button class="btn sm" onclick="mergePoBatches()" title="同一張請購單、同物料（不同分項）分成多批的，併成同一批">🔗 合併同請購單批次</button>' : '')) +
     '<span class="small muted">' + (rv ? FLOW.join(' → ') + '（任一階段可退件）' : '大類 → 材料細項 → 進場日期 → 自檢資料') + '</span></div>' +
     '<div class="stats" style="margin-top:10px">' + stats.map(s => '<div class="stat' + (rv ? ' clickable' : '') + (rv && UI.rvFilter === s[2] ? ' on' : '') + '"' +
       (rv ? ' data-s="' + esc(s[2]) + '" onclick="UI.rvFilter=(UI.rvFilter===this.dataset.s?\'全部\':this.dataset.s);render()"' : '') + '><b>' + s[1] + '</b><span>' + s[0] + (rv ? ' 批' : '') + '</span></div>').join('') + '</div>' +
