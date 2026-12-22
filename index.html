@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-22.1';   // 前端版本
+const APP_VER = '2026-12-22.2';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -2208,10 +2208,20 @@ function builtOf(mid) {
   // 領料單的領出依「施工地點登記／現場扣除」展開（沒用掉的餘料不算施工），與進場與施工紀錄表同一口徑
   return expandSlipTxns((IX.tBy[mid] || []).filter(t => t.類型 === '領出')).reduce((a, t) => a + (t._left ? 0 : usedOf(t, m)), 0);
 }
-function progOf(m) {
-  const c = num(m.合約數量), w = woQty(m), t = c + w, b = builtOf(m.物料ID);   // 進度＝已施工 ÷（合約數量＋工聯單數量）
-  return { c: c, w: w, t: t, b: b, p: t > 0 ? b / t * 100 : null };
+/** 同一大類內、引用同一個合約名稱的主材（2 項以上＝共用合約數量）；其餘回傳只有自己 */
+function ctMem(m) {
+  const cn = contractOf(m); if (!cn || typeOf(m) !== '主材') return [m];
+  const g = grp(m), a = (D.materials || []).filter(x => typeOf(x) === '主材' && grp(x) === g && contractOf(x) === cn);
+  return a.length > 1 ? a : [m];
 }
+/** 清單去重：共用同一個合約名稱的物料只留一個代表 */
+function leadsOf(list) { const seen = {}; return list.filter(m => { const k = ctMem(m)[0].物料ID; if (seen[k]) return false; seen[k] = 1; return true; }); }
+/** 進度＝已施工 ÷（合約數量＋工聯單數量）；共用合約名稱時：合約數量共用同一個數值（取各物料設定的最大值），進場／已施工／工聯單為各物料合計 */
+function progOf(m) {
+  const mem = ctMem(m), c = Math.max(0, ...mem.map(x => num(x.合約數量))), w = mem.reduce((a, x) => a + woQty(x), 0), t = c + w, b = mem.reduce((a, x) => a + builtOf(x.物料ID), 0);
+  return { c: c, w: w, t: t, b: b, p: t > 0 ? b / t * 100 : null, n: mem.length, mem: mem, arr: mem.reduce((a, x) => a + arrivedOf(x), 0) };
+}
+const fullInP = P => P.t > 0 && P.arr >= P.t - 1e-9;
 const pctTxt = p => p === null ? '—' : (p >= 99.95 && p < 100 ? '99.9' : p.toFixed(1)) + '%';
 function progBar(p, big) {
   const w = p === null ? 0 : Math.min(100, Math.max(0, p)), col = p === null ? '#c9d1de' : p > 100 ? '#d14343' : p >= 100 ? '#1e9e5a' : '#2f6fdd';
@@ -2223,7 +2233,7 @@ const ring = (p, sz) => { const r = 46, C = 2 * Math.PI * r, w = p === null ? 0 
     '<text x="60" y="66" text-anchor="middle" font-size="22" font-weight="800" fill="#1d2433">' + pctTxt(p) + '</text></svg>'; };
 /** 施工進度儀表板上方：整體進度環＋重點數字＋最落後項目 */
 function progTop(overall, groups) {
-  const mats = [].concat(...groups), its = mats.map(m => ({ m: m, P: progOf(m) })).filter(x => x.P.p !== null);
+  const mats = leadsOf([].concat(...groups)), its = mats.map(m => ({ m: m, P: progOf(m) })).filter(x => x.P.p !== null);
   const done = its.filter(x => x.P.p >= 100).length, run0 = its.filter(x => x.P.p > 0 && x.P.p < 100).length, idle = its.filter(x => x.P.p === 0).length, over = its.filter(x => x.P.p > 100.05).length;
   return '<div class="ringw" style="margin-top:12px">' + ring(overall, 132) + '<div class="kpis" style="flex:1;margin:0">' +
     '<div class="kpi pri"><span>已設合約數量</span><b>' + its.length + '</b><small>項主材</small></div>' +
@@ -2244,7 +2254,7 @@ PAGES.progress = function () {
     return { n: ok.length, cw: cw, woW: woW, auto: auto, set: cfgW > 0, bw: bw, sysW: sysW, alW: alW, p: cw > 0 ? bw / cw * 100 : null, miss: ms0.filter(m => totQty(m) > 0 && !(num(m.單位重量) > 0)).length }; };
   const stat = c => {
     if (c === WCAT) { const W = wInfo(c); return { n: W.n, avg: W.p, done: W.p !== null && W.p >= 100 ? W.n : 0, W: W }; }
-    const ps = inCat(c).map(progOf).filter(x => x.p !== null);
+    const ps = leadsOf(inCat(c)).map(progOf).filter(x => x.p !== null);
     return { n: ps.length, avg: ps.length ? ps.reduce((a, x) => a + Math.min(x.p, 100), 0) / ps.length : null, done: ps.filter(x => x.p >= 100).length };
   };
   if (!UI.pgC || cats.indexOf(UI.pgC) < 0) UI.pgC = cats[0] || '';
@@ -2258,9 +2268,19 @@ PAGES.progress = function () {
         '<div class="small muted" style="margin-top:3px">' + (s.W ? (s.W.n ? '總重 ' + fmtN(s.W.bw) + ' / ' + fmtN(s.W.cw) + ' kg（' + s.W.n + ' 項）' : '尚未設定合約數量與單位重量') : s.n ? s.n + ' 項已設合約數量' + (s.done ? '，' + s.done + ' 項完成' : '') : '尚未設定合約數量') + '</div></button>'; }).join('') + '</div>' +
     '<input class="inp" id="q_pgQ" style="margin-top:12px" placeholder="🔍 搜尋合約名稱或材料（跨全部大類）" value="' + esc(UI.pgQ || '') + '" oninput="UI.pgQ=this.value;rerenderKeep(this)"></div>';
   const ms = q ? matsSorted(m => grp(m) !== SHARED && typeOf(m) === '主材' && matches(m, q)) : inCat(c);
-  const withC = ms.filter(m => totQty(m) > 0), noC = ms.filter(m => !(totQty(m) > 0));
+  const isWc = !q && c === WCAT;   // 吊管支架依總重計算，維持逐項列示
+  const dl = isWc ? ms : leadsOf(ms);
+  const withC = dl.filter(m => progOf(m).t > 0), noC = dl.filter(m => !(progOf(m).t > 0));
   const canSet = can('material');
+  const subRows = P => P.mem.map(x => { const ux = esc(useUnit(x));
+    return '<tr style="background:#f7f9fc"><td style="padding-left:22px"><span class="muted">└</span> ' + esc(label(x)) + (woChip(x) ? ' ' + woChip(x) : '') + '</td><td class="num muted">共用</td><td class="num"' + (woQty(x) ? ' title="' + esc(woTip(x)) + '"' : '') + '>' + (woQty(x) ? fmtN(woQty(x)) + ' ' + ux : '<span class="muted">—</span>') + '</td><td class="num">' + fmtN(arrivedOf(x)) + ' ' + ux + '</td><td class="num">' + fmtN(builtOf(x.物料ID)) + ' ' + ux + '</td><td class="num muted">—</td><td></td>' + (canSet ? '<td></td>' : '') + '</tr>'; }).join('');
   const row = m => { const P = progOf(m), u = esc(useUnit(m));
+    if (P.n > 1) { const cn = contractOf(m), full = fullInP(P);
+      return '<tr><td><b>' + esc(cn) + '</b> <span class="chip pri" title="這些物料引用同一個合約名稱，合約數量共用同一個數值">共用合約 ' + P.n + ' 項物料</span></td>' +
+        '<td class="num"' + (full ? fullStyle : '') + '>' + (P.c ? fmtN(P.c) + ' ' + u : '<span class="muted">未設定</span>') + '</td><td class="num">' + (P.w ? fmtN(P.w) + ' ' + u : '<span class="muted">—</span>') + '</td><td class="num"' + (full ? fullStyle : '') + '><b>' + fmtN(P.arr) + ' ' + u + '</b></td><td class="num"><b>' + fmtN(P.b) + ' ' + u + '</b></td>' +
+        '<td class="num">' + (P.t ? (P.t - P.b >= 0 ? fmtN(P.t - P.b) + ' ' + u : '<span style="color:var(--bad)">超出 ' + fmtN(P.b - P.t) + ' ' + u + '</span>') : '—') + '</td>' +
+        '<td style="min-width:220px"><div class="row" style="flex-wrap:nowrap;gap:8px"><div style="flex:1">' + progBar(P.p) + '</div><b style="width:56px;text-align:right' + (P.p > 100 ? ';color:var(--bad)' : '') + '">' + pctTxt(P.p) + '</b></div></td>' +
+        (canSet ? '<td><button class="btn sm" onclick="setCq(\'' + m.物料ID + '\')">' + (P.c ? '修改' : '設定') + '</button></td>' : '') + '</tr>' + subRows(P); }
     const cn = contractOf(m);   // 施工進度以合約名稱呈現；沒有合約名稱時用物料名稱
     return '<tr><td>' + (cn ? '<b>' + esc(cn) + '</b><br><span class="muted small">物料：' + esc(label(m)) + '</span>'
         : '<b>' + esc(m.名稱) + '</b>' + (m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') + '<br><span class="chip">' + (String(m.合約項目 || '').trim() === PENDING_CONTRACT ? PENDING_CONTRACT : '未填合約名稱') + '</span>') + (woChip(m) ? '<br>' + woChip(m) : '') +
@@ -2313,13 +2333,13 @@ async function setCatWDo(cat) {
 }
 function setCq(mid) {
   const m = IX.mat[mid], P = progOf(m);
-  openModal('<h2>合約數量：' + esc(label(m)) + '</h2><p class="small muted">以「' + esc(useUnit(m)) + '」計' + (useFactor(m) !== 1 ? '（1 ' + esc(m.單位) + ' = ' + fmtN(useFactor(m)) + ' ' + esc(useUnit(m)) + '）' : '') + '。目前已施工 ' + fmtN(P.b) + ' ' + esc(useUnit(m)) + '。留空可清除。</p>' +
+  openModal('<h2>合約數量：' + esc(label(m)) + '</h2><p class="small muted">' + (P.n > 1 ? '<b>此合約名稱「' + esc(contractOf(m)) + '」由 ' + P.n + ' 項物料共用，</b>儲存後會同步套用到這 ' + P.n + ' 項物料。' : '') + '以「' + esc(useUnit(m)) + '」計' + (useFactor(m) !== 1 ? '（1 ' + esc(m.單位) + ' = ' + fmtN(useFactor(m)) + ' ' + esc(useUnit(m)) + '）' : '') + '。目前已施工 ' + fmtN(P.b) + ' ' + esc(useUnit(m)) + '。留空可清除。</p>' +
     '<div class="row"><input class="inp" style="width:180px" type="number" step="any" min="0" id="cqIn" value="' + esc(m.合約數量 || '') + '"><span>' + esc(useUnit(m)) + '</span></div>' +
     '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" onclick="setCqDo(\'' + mid + '\')">儲存</button></div>');
   setTimeout(() => { const x = $('#cqIn'); if (x) x.focus(); }, 30);
 }
 async function setCqDo(mid) {
-  try { await run('setContractQty', { id: mid, qty: $('#cqIn').value }); closeModal(); toast('已更新合約數量'); render(); } catch (e) { }
+  try { const v = $('#cqIn').value; for (const x of ctMem(IX.mat[mid])) await run('setContractQty', { id: x.物料ID, qty: v }); closeModal(); toast('已更新合約數量'); render(); } catch (e) { }
 }
 
 /* ---------- 材料進場／入庫 ---------- */
