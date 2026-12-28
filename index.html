@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-28.1';   // 前端版本
+const APP_VER = '2026-12-28.3';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -977,6 +977,12 @@ function useLeft(t) { return Math.round((num(t.數量) - useRegOf(t.異動ID).re
 function excessOf(t) { const m = IX.mat[t.物料ID], f = useFactor(m); return useRegOf(t.異動ID).reduce((a, u) => a + Math.max(0, num(u.數量) - useActOf(u, m) / f), 0); }
 /** 還能登記（再領用）的量＝尚未登記的餘料，已退回庫存的先沖掉；沒退回的餘料可以隨時再登記到別的施工地點 */
 function availLeft(t) { return Math.max(0, Math.round((useLeft(t) - Math.max(0, retDone(t) - excessOf(t))) * 10000) / 10000); }
+/** 「尚未登記」顯示量：已做過施工登記後，不足一整卷（整個庫存單位）的零頭視為餘料，只累計在「餘料待退回」，不再列為尚未登記 */
+function pendLeft(t) {
+  const a = availLeft(t); if (!(a > 1e-9)) return 0;
+  if (!(useRegOf(t.異動ID).length || dedOf(t).length)) return a;   // 還沒登記過：全部都是尚未登記
+  return Math.floor(a + 1e-9);
+}
 /** 紀錄表用：領料單的領出若沒填施工地點，依「施工地點登記」拆成各地點的用量，剩下的仍算未記施工地點 */
 /** 領料單領出但還沒登記任何施工地點（也沒現場扣除）：尚未施工，不算已施工 */
 const slipPending = t => !!t.領料單號 && t.類型 === '領出' && !String(t.施工地點 || '').trim() && useNeeds(IX.mat[t.物料ID]) && !useRegOf(t.異動ID).length && !dedOf(t).length;
@@ -1015,12 +1021,12 @@ function usageView() {
       : '<div class="empty">還沒有施工地點登記</div>') + '</div>';
   }
   const all = slipTxns().filter(t => okM(IX.mat[t.物料ID]) && (!q || hit(t.領料單號 + ' ' + t.物料名稱, q)));
-  const todo = all.filter(t => availLeft(t) > 1e-9).sort((a, b) => String(b.時間).localeCompare(String(a.時間))), done = all.length - todo.length;
+  const todo = all.filter(t => pendLeft(t) > 1e-9).sort((a, b) => String(b.時間).localeCompare(String(a.時間))), done = all.length - todo.length;
   const sel = (UI.useSel || (UI.useSel = new Set()));
   const rows = todo.map(t => { const m = IX.mat[t.物料ID], u = esc(m ? m.單位 : ''), regs = useRegOf(t.異動ID);
     return '<tr><td><input type="checkbox" ' + (sel.has(t.異動ID) ? 'checked' : '') + ' onchange="useSelTog(\'' + t.異動ID + '\',this.checked)"></td><td class="small">' + esc(t.領料單號) + '<br><span class="muted">' + esc(String(t.時間).slice(0, 10)) + '</span><br><b>' + esc(t.人員 || '') + '</b>' + (uniq(regs.map(r => r.施工單位).filter(Boolean)).length ? '<br><span class="muted">' + esc(uniq(regs.map(r => r.施工單位).filter(Boolean)).join('、')) + '</span>' : '') + '</td>' +
       '<td><b>' + esc(m ? label(m) : t.物料名稱) + '</b>' + (regs.length ? '<br><span class="small muted">已登記：' + regs.map(r => esc(r.施工地點) + ' ' + fmtN(r.數量) + (m && useFactor(m) !== 1 ? '（施工 ' + fmtN(useActOf(r, m)) + ' ' + esc(useUnit(m)) + '）' : '')).join('、') + '</span>' : '') + '</td>' +
-      '<td class="num">' + fmtN(t.數量) + ' ' + u + (m && isW(m) && weightOf(m, num(t.數量)) != null ? '<br><span class="small muted">≈ ' + fmtN(Math.round(weightOf(m, num(t.數量)) * 100) / 100) + ' kg</span>' : '') + '</td><td class="num"><b style="color:var(--warn)">' + fmtN(availLeft(t)) + '</b> ' + u + '</td><td style="white-space:nowrap"><button class="btn sm pri" style="white-space:nowrap" onclick="openUse(\'' + t.異動ID + '\')">登記</button></td></tr>'; }).join('');
+      '<td class="num">' + fmtN(t.數量) + ' ' + u + (m && isW(m) && weightOf(m, num(t.數量)) != null ? '<br><span class="small muted">≈ ' + fmtN(Math.round(weightOf(m, num(t.數量)) * 100) / 100) + ' kg</span>' : '') + '</td><td class="num"><b style="color:var(--warn)">' + fmtN(pendLeft(t)) + '</b> ' + u + (availLeft(t) - pendLeft(t) > 1e-9 ? '<br><span class="small muted">另 ' + fmtN(Math.round((availLeft(t) - pendLeft(t)) * 10000) / 10000) + ' ' + u + ' 零頭計入餘料</span>' : '') + '</td><td style="white-space:nowrap"><button class="btn sm pri" style="white-space:nowrap" onclick="openUse(\'' + t.異動ID + '\')">登記</button></td></tr>'; }).join('');
   return '<div class="card"><h2>施工地點登記</h2><p class="muted small" style="margin-top:-6px">領料單領出的料件，在這裡登記「用在哪個施工地點」（同一項可分多個地點），並填該處的實際施工量（用施工進度的單位，例如公尺、公斤）。登記後會算進施工進度與「進場與施工紀錄表」各區域的使用量。配件（配料）不需登記。</p>' + tabs + filt +
     '<div class="row" style="margin-bottom:6px"><span class="small muted">尚未登記完 ' + todo.length + ' 項' + (done ? '，已登記完 ' + done + ' 項' : '') + '</span><span class="sp"></span>' +
     '<button class="btn pri sm" ' + (sel.size ? '' : 'disabled') + ' onclick="openUseBulk()">批次登記到同一地點（' + sel.size + '）</button></div>' +
@@ -2041,7 +2047,11 @@ async function poBuildXlsx(no) {
     .replace(/<TitlesOfParts>[\s\S]*?<\/TitlesOfParts>/, '<TitlesOfParts><vt:vector size="' + (3 * N) + '" baseType="lpstr">' + names.map(s => '<vt:lpstr>' + xesc(s) + '</vt:lpstr>').join('') +
       names.map(s => '<vt:lpstr>' + q(s) + '!Print_Area</vt:lpstr>').join('') + names.map(s => '<vt:lpstr>' + q(s) + '!Print_Titles</vt:lpstr>').join('') + '</vt:vector></TitlesOfParts>'));
   st = st.replace(xfsM[0], '<cellXfs count="' + xfs.length + '">' + xfs.join('') + '</cellXfs>');
+  // 全部字體統一為「標楷體-繁」（Office for Mac 的繁體標楷體）；去掉 charset／family／scheme，避免被主題字型蓋掉
+  st = st.replace(/<font>[\s\S]*?<\/font>|<font\/>/g, f => f.replace(/<name [^>]*\/>/, '').replace(/<(charset|family|scheme) [^>]*\/>/g, '').replace(/<\/font>$/, '<name val="標楷體-繁"/><family val="1"/></font>').replace(/^<font\/>$/, '<font><name val="標楷體-繁"/><family val="1"/></font>'));
   await zipPut(stEn, st);
+  const ssE = get('xl/sharedStrings.xml');   // 範本內的多種字型文字（rich text）也一併換成標楷體-繁
+  if (ssE) await zipPut(ssE, (await zipText(ssE)).replace(/<rFont val="[^"]*"\/>/g, '<rFont val="標楷體-繁"/>').replace(/<charset val="[^"]*"\/>/g, ''));
   return zipWrite(es);
 }
 async function poExport(no) {
