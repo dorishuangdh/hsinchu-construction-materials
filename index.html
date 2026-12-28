@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-23.1';   // 前端版本
+const APP_VER = '2026-12-28.1';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -3713,7 +3713,7 @@ async function dsSave() {
   if ($('#dsNew') && $('#dsNew').value.trim()) dsAdd();
   const live = DS.rows.filter(r => !r.del), ren = {};
   live.filter(r => !r.custom && r.n !== r.o).forEach(r => { ren[r.o] = r.n; });
-  try { await run('saveDocSetup', { id: DS.mid, off: DS.rows.filter(r => !r.custom && !r.del && !r.on).map(r => r.o), gone: DS.rows.filter(r => !r.custom && r.del).map(r => r.o), ren: ren,
+  try { await run('saveDocSetup', { id: DS.mid, off: DS.rows.filter(r => !r.custom && !r.del && !r.on).map(r => r.o), gone: list(IX.mat[DS.mid].刪除文件).concat(DS.rows.filter(r => !r.custom && r.del).map(r => r.o)).filter((x, i, arr) => arr.indexOf(x) === i), ren: ren,
       extra: live.filter(r => r.custom && r.on).map(r => [r.n, r.p]),
       renames: live.filter(r => r.n0 && r.n !== r.n0).map(r => [r.n0, r.n]), drop: DS.rows.filter(r => r.del && r.n0).map(r => r.n0), sync: !!($('#dsSync') && $('#dsSync').checked) });
     closeModal(); toast('已儲存收集文件設定'); render(); } catch (e) { }
