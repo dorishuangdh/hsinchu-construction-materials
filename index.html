@@ -209,6 +209,10 @@ tr.sub td{background:#fbfcfd}
 @media(max-width:700px){.dll{grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;padding:8px}.dll>select{grid-column:1/-1}.dll>.btn{grid-column:2;justify-self:end;min-height:40px;min-width:48px}
   tr.dlr{display:grid;grid-template-columns:1fr 1fr auto;gap:2px 8px;padding:8px 0;border-bottom:1px solid var(--line);align-items:center}tr.dlr td{border:0;padding:2px 0;text-align:left}
   tr.dlr td:nth-child(4){grid-column:1/-1;grid-row:2}tr.dlr td:nth-child(6){grid-column:2/-1;justify-self:end}}
+.dls table{font-size:12.5px}.dls th,.dls td{padding:6px 5px;white-space:nowrap}.dls .we{background:#f1f2f5}.dls td.nm,.dls th:nth-child(2){position:sticky;left:0;background:#fff;z-index:1;min-width:150px;max-width:220px;overflow:hidden;text-overflow:ellipsis}.dls th:nth-child(2){background:#fafbfc}.dls .tt{position:sticky;right:0;background:#eef4fd;z-index:1}
+@media(max-width:640px){.dls td.nm{min-width:110px;max-width:120px}
+  .qw tr.it2{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--line)}.qw tr.it2 td{border:0;padding:2px 0;text-align:left;white-space:normal}.qw tr.it2 td:nth-child(2){grid-column:1/-1;grid-row:2}.qw tr.it2 td:nth-child(1){grid-row:1}.qw tr.it2 td:nth-child(6){grid-column:2;grid-row:1}.qw tr.it2 td:nth-child(5){grid-column:1/-1}
+  .qw tr.it2 td[data-l]::before{content:attr(data-l) '　';color:var(--muted);font-size:12px}}
 </style>
 </head>
 <body>
@@ -253,7 +257,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-29.3';   // 前端版本
+const APP_VER = '2026-12-29.4';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -581,7 +585,7 @@ const AREAS = [
   { id: 'overview', name: '總覽', pages: ['todo', 'analysis'] },
   { id: 'material', name: '材料管理', pages: ['stock', 'material', 'purchase', 'receive', 'issue', 'inspect', 'review', 'log'] },
   { id: 'works', name: '工程管理', pages: ['progress', 'daily', 'record'] },
-  { id: 'quality', name: '品質管理', pages: [] },
+  { id: 'quality', name: '品質管理', pages: ['quality'] },
   { id: 'contract', name: '合約與請款', pages: ['contract'] },
   { id: 'settings', name: '設定', pages: ['settings'] }
 ];
@@ -876,7 +880,7 @@ PAGES.todo = function () {
       (gaps.length > 8 ? '<div class="small muted">還有 ' + (gaps.length - 8) + ' 批…請到「送審進度」查看</div>' : '') : '<div class="empty" style="padding:14px">沒有待補件 🎉</div>') + '</div></div></div>';
   // 分頁
   h += '<div class="card"><div class="tabs" style="margin:0 0 10px">' + [['mat', '材料自檢 · 可請款 ' + billable.length], ['con', '施工自檢'], ['done', '已請款 ' + billed.length]].map(x => '<button class="' + (tab === x[0] ? 'on' : '') + '" onclick="UI.tdTab=\'' + x[0] + '\';render()">' + x[1] + '</button>').join('') + '</div>';
-  if (tab === 'con') h += '<div class="empty">施工自檢的請款流程尚未建立。<br><span class="small muted">待提供施工自檢的送審關卡與判斷方式後，會在這裡列出可請款的物料與數量。</span></div>';
+  if (tab === 'con') h += '<div class="empty">施工請款尚未建立。<br><span class="small muted">施工查驗進度請到「品質管理」追蹤；查驗已完成的數量之後會在這裡列為可請款。</span></div>';
   else if (tab === 'done') {
     const isel = UI.tdInv || (UI.tdInv = new Set()), key = x => x.b.批次ID + '|' + x.x.id;
     h += billed.length ? '<div class="row" style="margin-bottom:8px"><span class="small muted">已開發票的請款無法取消；尚未開發票的可勾選後標記</span><span class="sp"></span>' +
@@ -4053,24 +4057,45 @@ const dlSumOf = r => dlSum(r.日期, r.施工單位, pj(r.項次指定) || {}, d
 const dlTxt = S => Object.keys(S.by).sort(ctCmp).map(n => { const r = ctItem(n); return '<span class="chip" title="' + esc(r ? r.合約名稱 : '') + '">' + esc(n) + '：' + fmtN(S.by[n].q) + ' ' + esc(r ? r.單位 : '') + '</span>'; }).join('') +
   (Object.keys(S.un).length ? '<span class="chip warn">' + Object.keys(S.un).length + ' 項材料沒有項次</span>' : '');
 
+/** 這個項次要不要列在某施工單位的日報（合約項次可設定；沒設定＝所有單位） */
+const dlFor = (r, unit) => { const a = list(r.日報單位); return !a.length || !unit || a.indexOf(unit) >= 0; };
+/** 某月所有日報：已填的＋只有自動帶入數量的（未填），依日期、單位排序 */
+function dlMonth(mo, f) {
+  const o = {};
+  dlAuto().forEach(r => { if (r.date.slice(0, 7) === mo && r.unit) o[r.date + '|' + r.unit] = { 日報ID: '', 日期: r.date, 施工單位: r.unit, 天氣: '', 出工人數: '', 施工人員: '', 施工內容: '', 項次指定: '' }; });
+  (D.dailies || []).forEach(r => { if (r.日期.slice(0, 7) === mo) o[r.日期 + '|' + r.施工單位] = r; });
+  return Object.keys(o).sort().map(k => o[k]).filter(r => !f || r.施工單位 === f);
+}
+/** 月統計：{ 項次: {日: 數量} }；f 空白＝全部單位合計（含沒有施工單位的紀錄，才會與施工進度一致） */
+function dlStat(mo, f) {
+  const by = {}, un = {}, put = (o, k, d, q) => { const x = o[k] = o[k] || {}; x[d] = (x[d] || 0) + q; };
+  const eat = (date, S) => { const d = +date.slice(8, 10); Object.keys(S.by).forEach(n => put(by, n, d, S.by[n].q)); Object.keys(S.un).forEach(n => put(un, n + '|' + S.un[n].u, d, S.un[n].q)); };
+  dlMonth(mo, f).forEach(r => eat(r.日期, dlSumOf(r)));
+  if (!f) uniq(dlAuto().filter(r => !r.unit && r.date.slice(0, 7) === mo).map(r => r.date)).forEach(d => eat(d, dlSum(d, '', {}, [])));
+  return { by: by, un: un };
+}
+const dlDays = mo => new Date(+mo.slice(0, 4), +mo.slice(5, 7), 0).getDate();
+const dlTot = x => r3(Object.keys(x).reduce((a, d) => a + x[d], 0));
+function dlStatHtml(mo, f) {
+  const S = dlStat(mo, f), n = dlDays(mo), ds = Array.from({ length: n }, (_, i) => i + 1), we = ds.map(d => [0, 6].indexOf(new Date(+mo.slice(0, 4), +mo.slice(5, 7) - 1, d).getDay()) >= 0);
+  const tr = (no, nm, u, x) => '<tr><td class="num"><b>' + esc(no) + '</b></td><td class="nm" title="' + esc(nm) + '">' + esc(nm) + '</td><td>' + esc(u) + '</td>' + ds.map((d, i) => '<td class="num' + (we[i] ? ' we' : '') + '">' + (x[d] ? fmtN(x[d]) : '') + '</td>').join('') + '<td class="num tt"><b>' + fmtN(dlTot(x)) + '</b></td></tr>';
+  const body = Object.keys(S.by).sort(ctCmp).map(k => { const r = ctItem(k) || {}; return tr(k, ctName(r).replace(/^產品，/, ''), r.單位, S.by[k]); }).join('') + Object.keys(S.un).map(k => tr('—', k.split('|')[0] + '（沒有項次）', k.split('|')[1], S.un[k])).join('');
+  return body ? '<div class="small muted" style="margin-bottom:6px">畫面只列本月有數量的項次；匯出的 Excel 會列出全部項次。</div><div class="tbl dls"><table><thead><tr><th class="num">項次</th><th>合約名稱</th><th>單位</th>' + ds.map((d, i) => '<th class="num' + (we[i] ? ' we' : '') + '">' + d + '</th>').join('') + '<th class="num tt">本月合計</th></tr></thead><tbody>' + body + '</tbody></table></div>' : '<div class="empty">這個月還沒有施工數量</div>';
+}
 PAGES.daily = function () {
   if (DL) return dlEditHtml();
-  const mo = UI.dlM || (UI.dlM = today().slice(0, 7)), f = UI.dlU || '', units = dlUnits(), rows = {};
-  const inMo = d => d.slice(0, 7) === mo, auto = dlAuto();
-  auto.forEach(r => { if (inMo(r.date) && r.unit) rows[r.date + '|' + r.unit] = 1; });
-  (D.dailies || []).forEach(r => { if (inMo(r.日期)) rows[r.日期 + '|' + r.施工單位] = r; });
-  const ks = Object.keys(rows).filter(k => !f || k.split('|')[1] === f).sort().reverse(), todo = ks.filter(k => rows[k] === 1).length, no = auto.filter(r => inMo(r.date) && !r.unit);
+  const mo = UI.dlM || (UI.dlM = today().slice(0, 7)), f = UI.dlU || '', st = UI.dlT === 'stat', auto = dlAuto(), rs = dlMonth(mo, f).reverse(), no = auto.filter(r => r.date.slice(0, 7) === mo && !r.unit);
   const mos = uniq([today().slice(0, 7), mo].concat(auto.map(r => r.date.slice(0, 7)), (D.dailies || []).map(r => r.日期.slice(0, 7)))).filter(x => /^\d{4}-\d{2}$/.test(x)).sort().reverse();
-  return '<div class="card"><div class="row"><h2 style="margin:0">施工日報</h2><span class="sp"></span><button class="btn" onclick="dlExportMonth()">匯出整月 Excel</button><button class="btn pri" onclick="dlOpen(\'\',\'\')">＋ 新增日報</button></div>' +
-    '<p class="small muted" style="margin:6px 0">每天、每個施工單位一份。有材料的項次由領料與施工地點登記自動帶入；僅工資和沒有對應物料的項次在日報內填寫。</p>' +
+  return '<div class="card"><div class="row"><h2 style="margin:0">施工日報</h2><span class="sp"></span>' + (st ? '<button class="btn" onclick="dlExportStat()">匯出統計表 Excel</button>' : '<button class="btn" onclick="dlExportMonth()">匯出整月日報 Excel</button>') + '<button class="btn pri" onclick="dlOpen(\'\',\'\')">＋ 新增日報</button></div>' +
+    '<div class="tabs" style="margin:10px 0"><button class="' + (st ? '' : 'on') + '" onclick="UI.dlT=\'\';render()">每日日報</button><button class="' + (st ? 'on' : '') + '" onclick="UI.dlT=\'stat\';render()">月統計表</button></div>' +
     '<div class="row" style="margin:8px 0"><select class="inp" style="width:auto" aria-label="月份" onchange="UI.dlM=this.value;render()">' + mos.map(x => '<option value="' + x + '"' + (x === mo ? ' selected' : '') + '>' + x.replace('-', ' 年 ') + ' 月</option>').join('') + '</select>' +
-    [''].concat(units).map(u => '<button class="btn sm' + (f === u ? ' pri' : '') + '" onclick="UI.dlU=\'' + esc(u) + '\';render()">' + (u ? esc(u) : '全部單位') + '</button>').join('') + (todo ? '<span class="chip warn">待補 ' + todo + ' 份</span>' : '') + '</div>' +
-    (no.length ? '<details><summary>這個月有 ' + no.length + ' 筆施工紀錄沒有施工單位，不會出現在日報</summary><div class="tbl"><table><tbody>' + no.map(r => '<tr><td class="small">' + esc(r.date) + '</td><td class="small">' + esc(r.m ? label(r.m) : r.name) + '</td><td class="num small">' + fmtN(r.q) + ' ' + esc(r.u) + '</td><td class="small">' + esc(r.place || '—') + '</td></tr>').join('') + '</tbody></table></div></details>' : '') +
-    (ks.length ? '<div class="tbl"><table class="stk"><thead><tr><th>日期</th><th>施工單位</th><th>狀態</th><th>施工數量（項次：數量）</th><th class="num">出工</th><th></th></tr></thead><tbody>' + ks.map(k => {
-      const p = k.split('|'), r = rows[k] === 1 ? null : rows[k], S = r ? dlSumOf(r) : dlSum(p[0], p[1], {}, []), empty = !Object.keys(S.by).length && !Object.keys(S.un).length;
-      const a = "'" + p[0] + "','" + esc(p[1]) + "'";
-      return '<tr class="dlr"><td style="white-space:nowrap"><b>' + esc(p[0].slice(5).replace('-', '/')) + '</b>（' + dlWeek(p[0]) + '）</td><td>' + esc(p[1]) + '</td><td>' + (r ? '<span class="chip ok">已填</span>' : '<span class="chip warn">待補</span>') + '</td><td>' + (empty ? '<span class="muted small">無施作數量</span>' : dlTxt(S)) + '</td><td class="num">' + (r && r.出工人數 !== '' ? esc(r.出工人數) + ' 人' : '—') + '</td>' +
-        '<td style="white-space:nowrap"><button class="btn sm' + (r ? '' : ' pri') + '" onclick="dlOpen(' + a + ')">' + (r ? '開啟' : '補登') + '</button>' + (r ? ' <button class="btn sm" onclick="dlExport(\'' + r.日報ID + '\')">匯出</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
+    [''].concat(dlUnits()).map(u => '<button class="btn sm' + (f === u ? ' pri' : '') + '" onclick="UI.dlU=\'' + esc(u) + '\';render()">' + (u ? esc(u) : '全部單位') + '</button>').join('') + '</div>' +
+    (st ? '' : '<p class="small muted" style="margin:6px 0">「自動帶入」表示數量已由領料與施工地點登記帶入，可以直接匯出；只有要加上僅工資數量、出工人數或施工內容時才需要填寫。</p>') +
+    (no.length ? '<details style="margin-bottom:8px"><summary>這個月有 ' + no.length + ' 筆施工紀錄沒有施工單位，' + (st ? '只計入「全部單位」' : '不會出現在日報') + '</summary><div class="tbl"><table><tbody>' + no.map(r => '<tr><td class="small">' + esc(r.date) + '</td><td class="small">' + esc(r.m ? label(r.m) : r.name) + '</td><td class="num small">' + fmtN(r.q) + ' ' + esc(r.u) + '</td><td class="small">' + esc(r.place || '—') + '</td></tr>').join('') + '</tbody></table></div></details>' : '') +
+    (st ? dlStatHtml(mo, f) : rs.length ? '<div class="tbl"><table class="stk"><thead><tr><th>日期</th><th>施工單位</th><th>狀態</th><th>施工數量（項次：數量）</th><th class="num">出工</th><th></th></tr></thead><tbody>' + rs.map(r => {
+      const S = dlSumOf(r), empty = !Object.keys(S.by).length && !Object.keys(S.un).length, a = "'" + r.日期 + "','" + esc(r.施工單位) + "'";
+      return '<tr class="dlr"><td style="white-space:nowrap"><b>' + esc(r.日期.slice(5).replace('-', '/')) + '</b>（' + dlWeek(r.日期) + '）</td><td>' + esc(r.施工單位) + '</td><td>' + (r.日報ID ? '<span class="chip ok">已填寫</span>' : '<span class="chip">自動帶入</span>') + '</td><td>' + (empty ? '<span class="muted small">無施作數量</span>' : dlTxt(S)) + '</td><td class="num">' + (r.出工人數 !== '' ? esc(r.出工人數) + ' 人' : '—') + '</td>' +
+        '<td style="white-space:nowrap"><button class="btn sm" onclick="dlOpen(' + a + ')">' + (r.日報ID ? '開啟' : '填寫') + '</button> <button class="btn sm" onclick="dlExport(' + a + ')">匯出</button></td></tr>'; }).join('') + '</tbody></table></div>'
       : '<div class="empty">這個月還沒有施工紀錄或日報</div>') + '</div>';
 };
 /** 開啟或新增：同日同單位已有日報就直接載入 */
@@ -4104,7 +4129,7 @@ function dlEditHtml() {
   const autoRows = Object.keys(G).map(k => { const g = G[k], r = g.r, sel = r.nos.indexOf(DL.pick[k]) >= 0 ? DL.pick[k] : r.nos[0];
     return '<tr><td>' + (!r.nos.length ? '<span class="chip warn">沒有項次</span>' : r.nos.length > 1 ? '<select class="inp" style="width:auto;padding:5px 26px 5px 8px" aria-label="歸到哪個項次" onchange="DL.pick[\'' + k + '\']=this.value;DL.dirty=true">' + r.nos.map(n => '<option' + (n === sel ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>' : '<b>' + esc(sel) + '</b>') + '</td>' +
       '<td>' + esc(r.m ? label(r.m) : r.name) + (g.places.length ? '<div class="small muted">' + esc(g.places.join('、')) + '</div>' : '') + '</td><td class="num"><b>' + (r.bad ? '—' : fmtN(g.q) + ' ' + esc(r.u)) + '</b>' + (g.raw.length ? '<div class="small muted">' + esc(g.raw.join('、')) + (r.bad ? '，缺單位重量' : '') + '</div>' : '') + '</td></tr>'; }).join('');
-  return '<div class="card"><div class="row"><button class="btn sm" onclick="dlBack()">← 返回</button><h2 style="margin:0">' + (DL.id ? '施工日報' : '新增施工日報') + '</h2><span class="sp"></span>' + (DL.id ? '<button class="btn sm" onclick="dlExport(\'' + DL.id + '\')">匯出 Excel</button>' : '') + '</div>' +
+  return '<div class="card"><div class="row"><button class="btn sm" onclick="dlBack()">← 返回</button><h2 style="margin:0">' + (DL.id ? '施工日報' : '新增施工日報') + '</h2><span class="sp"></span>' + (DL.id ? '<button class="btn sm" onclick="dlExport(\'' + DL.date + '\',\'' + esc(DL.unit) + '\')">匯出 Excel</button>' : '') + '</div>' +
     (clash ? '<div class="banner info" style="margin-top:10px">' + esc(DL.date + ' ' + DL.unit) + ' 已經有日報。<button class="btn sm" onclick="dlOpen(\'' + DL.date + '\',\'' + esc(DL.unit) + '\')">開啟那一份</button></div>' : '') +
     '<div class="grid2"><div><label for="dlDate">日期</label><input class="inp" type="date" id="dlDate" max="' + today() + '" value="' + esc(DL.date) + '" onchange="if(this.value)dlKey(\'date\',this.value)"></div>' +
     '<div><label for="dlUnit">施工單位</label><select class="inp" id="dlUnit" onchange="dlKey(\'unit\',this.value)">' + units.map(x => '<option' + (x === DL.unit ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div></div>' +
@@ -4120,10 +4145,10 @@ function dlEditHtml() {
     '<div class="row end" style="margin-top:16px">' + (DL.id ? '<button class="btn bad" onclick="dlDel()">刪除日報</button><span class="sp"></span>' : '') + '<button class="btn" onclick="dlBack()">取消</button><button class="btn pri" id="dlSaveB"' + (clash ? ' disabled' : '') + ' onclick="dlSave()">儲存日報</button></div></div>';
 }
 function dlLinesHtml() {
-  const its = (D.contracts || []).filter(ctManual).sort((a, b) => ctCmp(a.項次, b.項次));
+  const its = (D.contracts || []).filter(r => ctManual(r) && dlFor(r, DL.unit)).sort((a, b) => ctCmp(a.項次, b.項次));
   if (!its.length) return '<div class="small muted">合約項次尚未匯入，請先到「合約項次」核對合約表。</div>';
   return DL.lines.map((l, i) => {
-    const cur = ctItem(l.no), ex = cur && !ctManual(cur) ? [cur] : [];   // 後來才對應物料的舊紀錄仍要看得到
+    const cur = ctItem(l.no), ex = cur && !(ctManual(cur) && dlFor(cur, DL.unit)) ? [cur] : [];   // 後來才對應物料的舊紀錄仍要看得到
     const og = (t, a) => a.length ? '<optgroup label="' + t + '">' + a.map(r => '<option value="' + esc(r.項次) + '"' + (r.項次 === String(l.no) ? ' selected' : '') + '>' + esc(r.項次 + '　' + ctName(r)) + '</option>').join('') + '</optgroup>' : '';
     return '<div class="dll"><select class="inp" aria-label="合約項次" onchange="DL.lines[' + i + '].no=this.value;DL.dirty=true;$(\'#dlu' + i + '\').textContent=(ctItem(this.value)||{}).單位||\'\'"><option value="">— 選擇項次 —</option>' + og('僅工資', its.filter(r => r.計價類型 === '僅工資')) + og('其他（沒有對應物料）', its.filter(r => r.計價類型 !== '僅工資').concat(ex)) + '</select>' +
       '<span class="q"><input class="inp" type="number" min="0" step="any" inputmode="decimal" placeholder="數量" aria-label="數量" value="' + esc(l.qty) + '" oninput="DL.lines[' + i + '].qty=this.value;DL.dirty=true"><span class="small" id="dlu' + i + '">' + esc(cur ? cur.單位 : '') + '</span></span>' +
@@ -4154,7 +4179,7 @@ const DL_NS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workshe
 const dlC = (ref, s, v) => '<c r="' + ref + '" s="' + s + '"' + (v === '' || v == null ? '/>' : typeof v === 'number' ? '><v>' + v + '</v></c>' : ' t="inlineStr"><is><t xml:space="preserve">' + xesc(String(v).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')) + '</t></is></c>');
 const dlDateTxt = d => d.slice(0, 4) + ' 年 ' + d.slice(5, 7) + ' 月 ' + d.slice(8, 10) + ' 日';
 function dlSheetQty(r, S) {
-  const its = (D.contracts || []).slice().sort((a, b) => ctCmp(a.項次, b.項次)).map(x => ({ no: /^\d+$/.test(x.項次) ? Number(x.項次) : x.項次, name: x.合約名稱, unit: x.單位, w: x.計價類型 === '僅工資', s: S.by[x.項次] }));
+  const its = (D.contracts || []).filter(x => dlFor(x, r.施工單位) || S.by[x.項次]).sort((a, b) => ctCmp(a.項次, b.項次)).map(x => ({ no: /^\d+$/.test(x.項次) ? Number(x.項次) : x.項次, name: x.合約名稱, unit: x.單位, w: x.計價類型 === '僅工資', s: S.by[x.項次] }));
   Object.keys(S.un).forEach(k => its.push({ no: '', name: k, unit: S.un[k].u, s: { q: S.un[k].q, notes: ['未列項次'] } }));
   const PER = 19; while (its.length % PER) its.push(null);
   const row = (n, ht, cs) => '<row r="' + n + '" ht="' + ht + '" customHeight="1">' + cs + '</row>', bl = (n, a, s) => a.split('').map(c => dlC(c + n, s, '')).join('');
@@ -4181,9 +4206,9 @@ function dlSheetNone(r) {
 }
 async function dlBuildXlsx(rs) {
   const bin = atob(DL_TPL), es = zipRead(Uint8Array.from(bin, c => c.charCodeAt(0))), get = n => es.find(e => e.name === n), t0 = es[0];
-  const names = rs.map(r => (r.日期.slice(5).replace('-', '') + r.施工單位).replace(/[\\\/?*\[\]:']/g, '').slice(0, 31)), sh = [];
+  const names = rs.map(r => (r.name || r.日期.slice(5).replace('-', '') + r.施工單位).replace(/[\\\/?*\[\]:']/g, '').slice(0, 31)), sh = [];
   for (let k = 0; k < rs.length; k++) {
-    const S = dlSumOf(rs[k]), s = Object.keys(S.by).length || Object.keys(S.un).length ? dlSheetQty(rs[k], S) : dlSheetNone(rs[k]); sh.push(s);
+    const S = rs[k].sheet ? null : dlSumOf(rs[k]), s = rs[k].sheet || (Object.keys(S.by).length || Object.keys(S.un).length ? dlSheetQty(rs[k], S) : dlSheetNone(rs[k])); sh.push(s);
     const e = { name: 'xl/worksheets/sheet' + (k + 1) + '.xml', method: 0, time: t0.time, date: t0.date }; es.push(e); await zipPut(e, s.xml);
   }
   const RT = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -4200,19 +4225,166 @@ async function dlDownload(rs, name) {
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); toast('已匯出 ' + name + '.xlsx');
   } catch (e) { toast('匯出失敗：' + (e.message || e), 'err'); }
 }
-function dlExport(id) {
+function dlExport(date, unit) {
   if (DL && DL.dirty) return toast('請先儲存再匯出', 'err');
-  const r = (D.dailies || []).find(x => x.日報ID === id); if (r) dlDownload([r], '施工日報_' + r.施工單位 + '_' + r.日期);
+  const r = dlMonth(date.slice(0, 7), unit).find(x => x.日期 === date); if (r) dlDownload([r], '施工日報_' + unit + '_' + date);
 }
-async function dlExportMonth() {
-  const mo = UI.dlM, f = UI.dlU || '', ok = u => !f || u === f, rs = (D.dailies || []).filter(r => r.日期.slice(0, 7) === mo && ok(r.施工單位)).sort((a, b) => (a.日期 + a.施工單位).localeCompare(b.日期 + b.施工單位));
-  if (!rs.length) return toast('這個月還沒有已填的日報', 'err');
-  const todo = uniq(dlAuto().filter(r => r.date.slice(0, 7) === mo && r.unit && ok(r.unit) && !dlFind(r.date, r.unit)).map(r => r.date + ' ' + r.unit)).length;
-  if (todo && !(await ask('還有 ' + todo + ' 份待補', { msg: '只會匯出已填的 ' + rs.length + ' 份日報，每份一個工作表。', ok: '匯出已填的' }))) return;
+function dlExportMonth() {
+  const mo = UI.dlM, f = UI.dlU || '', rs = dlMonth(mo, f); if (!rs.length) return toast('這個月沒有施工紀錄或日報', 'err');
   dlDownload(rs, '施工日報_' + (f || '全部單位') + '_' + mo);
 }
+/** 月統計表：每個合約項次一列、每天一欄、最後是本月合計（公式）；全部單位時另附各單位分頁 */
+function dlSheetStat(mo, f) {
+  const S = dlStat(mo, f), n = dlDays(mo), col = i => (i > 26 ? String.fromCharCode(64 + Math.floor((i - 1) / 26)) : '') + String.fromCharCode(65 + (i - 1) % 26), last = col(n + 4);
+  const row = (k, ht, cs) => '<row r="' + k + '" ht="' + ht + '" customHeight="1">' + cs + '</row>', ds = Array.from({ length: n }, (_, i) => i + 1), wd = ds.map(d => new Date(+mo.slice(0, 4), +mo.slice(5, 7) - 1, d).getDay()), we = i => wd[i] === 0 || wd[i] === 6;
+  let x = row(1, 22, dlC('A1', 57, '工程名稱：新竹海水淡化廠 弱電照明及監視器與門禁系統安裝工程')) + row(2, 22, dlC('A2', 57, 'DA-A057 ' + (f || '全部單位') + '　' + mo.slice(0, 4) + ' 年 ' + mo.slice(5) + ' 月　施工數量統計表')) +
+    row(3, 18, dlC('A3', 2, '項次') + dlC('B3', 2, '施工細目名稱') + dlC('C3', 2, '單位') + ds.map((d, i) => dlC(col(i + 4) + 3, we(i) ? 'WE' : 2, d)).join('') + dlC(last + 3, 'BD', '本月合計')) +
+    row(4, 16, dlC('A4', 2, '') + dlC('B4', 2, '') + dlC('C4', 2, '') + ds.map((d, i) => dlC(col(i + 4) + 4, we(i) ? 'WE' : 2, '日一二三四五六'.charAt(wd[i]))).join('') + dlC(last + 4, 'BD', '')), k = 5;
+  const line = (no, nm, u, v) => { const t = v ? dlTot(v) : 0;
+    x += row(k, 27, dlC('A' + k, 2, /^\d+$/.test(no) ? Number(no) : no) + dlC('B' + k, 'NM', nm) + dlC('C' + k, 2, u) + ds.map((d, i) => dlC(col(i + 4) + k, we(i) ? 'WE' : 2, v && v[d] ? r3(v[d]) : '')).join('') +
+      '<c r="' + last + k + '" s="BD"><f>SUM(D' + k + ':' + col(n + 3) + k + ')</f><v>' + t + '</v></c>'); k++; };
+  (D.contracts || []).filter(r => dlFor(r, f) || S.by[r.項次]).sort((a, b) => ctCmp(a.項次, b.項次)).forEach(r => line(r.項次, r.合約名稱, r.單位, S.by[r.項次]));
+  Object.keys(S.un).forEach(a => line('', a.split('|')[0] + '（沒有項次）', a.split('|')[1], S.un[a]));
+  x = x.replace(/s="(WE|BD|NM)"/g, (m, t) => 's="' + DL_XF[t] + '"');
+  return { last: k - 1, titles: '$1:$4', cols: last, xml: DL_NS + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane xSplit="3" ySplit="4" topLeftCell="D5" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="5.5" customWidth="1"/><col min="2" max="2" width="38" customWidth="1"/><col min="3" max="3" width="7" customWidth="1"/><col min="4" max="' + (n + 3) + '" width="6.8" customWidth="1"/><col min="' + (n + 4) + '" max="' + (n + 4) + '" width="10" customWidth="1"/></cols><sheetData>' + x + '</sheetData>' +
+    '<mergeCells count="4"><mergeCell ref="A3:A4"/><mergeCell ref="B3:B4"/><mergeCell ref="C3:C4"/><mergeCell ref="' + last + '3:' + last + '4"/></mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.3" right="0.3" top="0.4" bottom="0.45" header="0.2" footer="0.2"/><pageSetup paperSize="8" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>第 &amp;P 頁，共 &amp;N 頁</oddFooter></headerFooter></worksheet>' };
+}
+async function dlExportStat() {
+  const mo = UI.dlM, f = UI.dlU || '', us = f ? [f] : [''].concat(dlUnits());
+  dlDownload(us.map(u => ({ name: u || '全部單位', sheet: dlSheetStat(mo, u) })), '施工數量統計_' + (f || '全部單位') + '_' + mo);
+}
 /** 日報表樣式範本（取自你提供的日報表，只留格式） */
-const DL_TPL = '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';
+const DL_XF = { WE: 69, BD: 70, NM: 71 };   // 範本內另加的樣式：週末底色、合計粗體、名稱換行
+const DL_TPL = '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';
+
+/* ########## 模組｜品質：施工查驗追蹤 ########## */
+/* ---------- 施工查驗 ---------- */
+/* 一筆查驗＝一個施工地點＋合約項次（同材料多項次算一組）＋數量。關卡與材料送審相同；鐵材件只做自檢，不經申請與監造。
+   申請單、照片紀錄另外製作，這裡只追蹤是否備妥。 */
+const QF = { '自檢＋監造': FLOW, '僅自檢': ['尚未檢驗', '品管查驗', '紀錄送查', '已完成'] };
+const QD = { '自檢＋監造': ['自主檢查表', '施工自檢照片紀錄', '施工查驗申請單', '監造查驗照片紀錄'], '僅自檢': ['自主檢查表', '施工自檢照片紀錄'] };
+const qFlow = r => QF[r.查驗方式] || FLOW, qLog = r => pj(r.歷程) || [], qDocs = r => QD[r.查驗方式] || QD['自檢＋監造'];
+const NOPLACE = '（未登記地點）';
+/** 同一種材料對應的多個項次算同一組 → 回傳該組的項次清單 */
+function qGroup(nos) {
+  const N = ctIndex().nos, out = nos.map(String);
+  Object.keys(N).forEach(id => { if (N[id].some(n => out.indexOf(n) >= 0)) N[id].forEach(n => { if (out.indexOf(n) < 0) out.push(n); }); });
+  return out.filter(ctItem).sort(ctCmp);
+}
+const qName = nos => { const r = ctItem(nos[0]); return r ? ctName(r).replace(/^產品，/, '') : '（項次已刪除）'; };
+const qUnit = nos => (ctItem(nos[0]) || {}).單位 || '';
+const qNoTxt = nos => '第 ' + nos.join('、') + ' 項';
+/** 各施工地點×項次組：已施工、已列查驗、已完成 */
+function qMatrix() {
+  const o = {}, memo = {}, G = nos => memo[nos.join()] || (memo[nos.join()] = qGroup(nos));
+  const at = (place, nos) => { const g = G(nos), k = (place || NOPLACE) + '|' + g.join(','); return o[k] = o[k] || { place: place || NOPLACE, nos: g, built: 0, insp: 0, done: 0, last: '', units: [] }; };
+  dlAuto().forEach(r => { if (!r.nos.length) return; const x = at(r.place, r.nos); x.built += r.q; if (r.date > x.last) x.last = r.date; if (r.unit && x.units.indexOf(r.unit) < 0) x.units.push(r.unit); });
+  (D.dailyItems || []).forEach(r => { const x = at(r.施工地點, [r.項次]); x.built += num(r.數量); if (r.日期 > x.last) x.last = r.日期; if (x.units.indexOf(r.施工單位) < 0) x.units.push(r.施工單位); });
+  (D.insps || []).forEach(r => { const x = at(r.施工地點, list(r.項次)); x.insp += num(r.數量); if (r.階段 === '已完成') x.done += num(r.數量); });
+  return Object.keys(o).map(k => o[k]);
+}
+/** 三個日期：自檢＝品管查驗、申請＝資料送審、監造＝監造查驗，各取最近一次 */
+function qDates(r) { const g = qLog(r), f = s => { for (let i = g.length - 1; i >= 0; i--) if (g[i].階段 === s) return String(g[i].時間 || '').slice(0, 10); return ''; }; return { a: f('品管查驗'), b: f('資料送審'), c: f('監造查驗') }; }
+/** 日期規則：自檢＜申請＜監造，或三者同一天 */
+function qDateWarn(r) {
+  if (r.查驗方式 === '僅自檢') return '';
+  const d = qDates(r), t = x => x.slice(5).replace('-', '/'), rule = '（應為自檢＜申請＜監造，或三者同一天）';
+  if (d.a && d.b && d.a > d.b) return '申請日 ' + t(d.b) + ' 早於自檢日 ' + t(d.a) + rule;
+  if (d.b && d.c && d.b > d.c) return '監造日 ' + t(d.c) + ' 早於申請日 ' + t(d.b) + rule;
+  if (d.a && d.c && d.a > d.c) return '監造日 ' + t(d.c) + ' 早於自檢日 ' + t(d.a) + rule;
+  if (d.a && d.b && d.c && d.a !== d.c && (d.a === d.b || d.b === d.c)) return '申請日 ' + t(d.b) + ' 與' + (d.a === d.b ? '自檢' : '監造') + '同一天，但自檢和監造不同天' + rule;
+  return '';
+}
+function qStepper(r) {
+  const F = qFlow(r), g = qLog(r), rej = r.階段 === '退件', idx = F.indexOf(rej ? (g.length ? g[g.length - 1].自 : '') : r.階段);
+  return '<div class="steps">' + F.map((x, i) => { const cls = r.階段 === '已完成' || i < idx ? 'done' : i === idx ? (rej ? 'rej' : 'cur') : ''; let dt = ''; for (let j = g.length - 1; j >= 0; j--) if (g[j].階段 === x) { dt = String(g[j].時間 || '').slice(5, 10); break; }
+    return '<div class="step ' + cls + '"><i>' + (cls === 'done' ? '✓' : cls === 'rej' ? '✕' : i + 1) + '</i><span>' + esc(x) + '</span>' + (dt && cls ? '<span class="small muted" style="margin-top:0">' + esc(dt.replace('-', '/')) + '</span>' : '') + '</div>'; }).join('') + '</div>';
+}
+if (!UI.openQ) UI.openQ = new Set();
+PAGES.quality = function () {
+  const all = D.insps || [], tab = UI.qlT === 'wait' ? 'wait' : 'flow', M = qMatrix(), wait = M.filter(x => x.built - x.insp > 0.01);
+  const h = '<div class="card"><div class="row"><h2 style="margin:0">施工查驗</h2><span class="sp"></span><button class="btn pri" onclick="qForm()">＋ 新增查驗</button></div>' +
+    '<div class="tabs" style="margin:10px 0"><button class="' + (tab === 'flow' ? 'on' : '') + '" onclick="UI.qlT=\'\';render()">查驗進度 ' + all.filter(r => r.階段 !== '已完成').length + '</button><button class="' + (tab === 'wait' ? 'on' : '') + '" onclick="UI.qlT=\'wait\';render()">未列查驗 ' + wait.length + '</button></div>';
+  return h + (tab === 'wait' ? qWaitHtml(wait) : qFlowHtml(all));
+};
+function qWaitHtml(ws) {
+  const q = (UI.qlQ || '').toLowerCase(), rs = ws.filter(x => !q || (x.place + ' ' + x.nos.join(' ') + ' ' + qName(x.nos)).toLowerCase().indexOf(q) >= 0).sort((a, b) => (a.place === NOPLACE) - (b.place === NOPLACE) || plCmp(a.place, b.place) || ctCmp(a.nos[0], b.nos[0]));
+  let cur = null;
+  return '<p class="small muted" style="margin:0 0 8px">已施工、但還沒有列入任何一筆查驗的數量。施工量來自領料施工地點登記與施工日報。</p><input class="inp" placeholder="🔍 施工地點、項次、名稱" value="' + esc(UI.qlQ || '') + '" id="q_qlQ" oninput="UI.qlQ=this.value;rerenderKeep(this)"></div>' +
+    (rs.length ? '<div class="card"><div class="tbl"><table class="stk qw"><thead><tr><th class="num">項次</th><th>合約名稱</th><th class="num">已施工</th><th class="num">已列查驗</th><th class="num">未列查驗</th><th></th></tr></thead><tbody>' + rs.map(x => { const u = esc(qUnit(x.nos)); let g = ''; if (x.place !== cur) { cur = x.place; g = '<tr class="gh"><td colspan="6">' + esc(cur) + '</td></tr>'; }
+      return g + '<tr class="it2"><td class="num"><b>' + esc(x.nos.join('、')) + '</b></td><td>' + esc(qName(x.nos)) + '<div class="small muted">' + esc(x.units.join('、')) + (x.last ? '　最近施工 ' + esc(x.last.slice(5).replace('-', '/')) : '') + '</div></td><td class="num" data-l="已施工">' + fmtN(x.built) + ' ' + u + '</td><td class="num" data-l="已列查驗">' + (x.insp ? fmtN(x.insp) + ' ' + u : '—') + '</td><td class="num" data-l="未列查驗"><b>' + fmtN(x.built - x.insp) + ' ' + u + '</b></td>' +
+        '<td><button class="btn sm" data-p="' + esc(x.place) + '" data-n="' + esc(x.nos.join(',')) + '" onclick="qForm(null,this.dataset.p,this.dataset.n.split(\',\'))">建立查驗</button></td></tr>'; }).join('') + '</tbody></table></div></div>' : '<div class="card empty">' + (ws.length ? '沒有符合的項目' : '施工量都已列入查驗') + '</div>');
+}
+function qFlowHtml(all) {
+  const st = UI.qlS || '', q = (UI.qlQ || '').toLowerCase(), S = FLOW.slice(0, 5).concat('退件', '已完成');
+  const rs = all.filter(r => (st ? r.階段 === st : r.階段 !== '已完成') && (!q || (r.施工地點 + ' ' + r.項次 + ' ' + qName(list(r.項次)) + ' ' + r.項目說明 + ' ' + r.施工單位).toLowerCase().indexOf(q) >= 0)).sort((a, b) => plCmp(a.施工地點, b.施工地點) || ctCmp(list(a.項次)[0], list(b.項次)[0]) || String(b.建立時間).localeCompare(a.建立時間));
+  let cur = null;
+  return '<div class="stats">' + S.map(s => '<div class="stat clickable' + (st === s ? ' on' : '') + '" role="button" tabindex="0" onkeydown="if(event.key===\'Enter\')this.click()" onclick="UI.qlS=UI.qlS===\'' + s + '\'?\'\':\'' + s + '\';render()"><b>' + all.filter(r => r.階段 === s).length + '</b><span>' + s + '</span></div>').join('') + '</div>' +
+    '<input class="inp" placeholder="🔍 施工地點、項次、名稱、施工單位" value="' + esc(UI.qlQ || '') + '" id="q_qlQ" oninput="UI.qlQ=this.value;rerenderKeep(this)"><div class="small muted" style="margin-top:6px">' + (st ? '只看「' + esc(st) + '」，再按一次取消篩選' : '已完成的不列出，按「已完成」可查看') + '</div></div>' +
+    (rs.map(r => { let g = ''; if (r.施工地點 !== cur) { cur = r.施工地點; g = '<div class="catttl">' + esc(cur) + '</div>'; } return g + qFold(r); }).join('') || '<div class="card empty">' + (all.length ? '沒有符合的查驗' : '還沒有查驗紀錄。到「未列查驗」可由已施工的數量直接建立。') + '</div>');
+}
+function qFold(r) {
+  const nos = list(r.項次), open = UI.openQ.has(r.查驗ID), ds = qDocs(r), got = list(r.文件).filter(x => ds.indexOf(x) >= 0), warn = qDateWarn(r), id = r.查驗ID, F = qFlow(r), i = F.indexOf(r.階段), g = qLog(r);
+  let h = '<div class="fold' + (open ? ' open' : '') + '"><div class="hd" role="button" tabindex="0" onkeydown="if(event.key===\'Enter\')this.click()" onclick="toggleSet(UI.openQ,\'' + id + '\')"><span class="caret">▶</span><b>' + esc(nos.join('、')) + '</b><span class="mname">' + esc(qName(nos)) + '</span>' + (r.項目說明 ? '<span class="small muted">' + esc(r.項目說明) + '</span>' : '') + '<b>' + fmtN(r.數量) + ' ' + esc(qUnit(nos)) + '</b><span class="sp"></span>' +
+    (r.查驗方式 === '僅自檢' ? '<span class="chip">僅自檢</span>' : '') + (warn ? '<span class="chip bad">日期待確認</span>' : '') + '<span class="small muted">文件 ' + got.length + '／' + ds.length + '</span>' + stageChip(r.階段) + '</div>';
+  if (!open) return h + '</div>';
+  const back = r.階段 === '退件' && g.length ? g[g.length - 1].自 : '', late = g.length && g[g.length - 1].備註 && r.階段 === '退件';
+  h += '<div class="bd">' + qStepper(r) + (late ? '<div class="banner" style="background:var(--bad-weak);border-color:#f0c4bf;color:#7f1d1d;margin:8px 0">退件原因：' + esc(g[g.length - 1].備註) + '</div>' : '') +
+    (warn ? '<div class="banner" style="background:#fff3f1;border-color:#f0c4bf;color:#7f1d1d;margin:8px 0">' + esc(warn) + '</div>' : '') +
+    '<div class="row" style="margin:10px 0"><label for="qd_' + id + '" class="small" style="margin:0">執行日期</label><input type="date" class="inp" id="qd_' + id + '" value="' + today() + '" max="' + today() + '" style="width:auto;padding:5px 8px;font-size:13.5px">' +
+    (r.階段 === '退件' ? '<button class="btn pri sm" onclick="qStage(\'' + id + '\',\'' + esc(back) + '\')">重新送出（回到「' + esc(back) + '」）</button>' : i < F.length - 1 ? '<button class="btn pri sm" onclick="qStage(\'' + id + '\',\'' + esc(F[i + 1]) + '\')">' + (i === 0 ? '開始品管查驗 →' : '「' + esc(r.階段) + '」完成 → ' + esc(F[i + 1])) + '</button>' : '') +
+    (r.階段 !== '退件' && i > 0 && i < F.length - 1 ? '<button class="btn bad sm" onclick="qStage(\'' + id + '\',\'退件\')">退件</button>' : '') +
+    '<span class="sp"></span><select class="inp" aria-label="直接改為其他關卡" style="width:auto;padding:5px 30px 5px 8px;font-size:13.5px" onchange="if(this.value)qStage(\'' + id + '\',this.value)"><option value="">直接改為…</option>' + F.concat('退件').filter(x => x !== r.階段).map(x => '<option>' + esc(x) + '</option>').join('') + '</select></div>' +
+    '<div class="row" style="gap:4px 16px"><span class="small muted">文件備妥</span>' + ds.map(d => '<label class="chk" style="margin:0;min-height:34px"><input type="checkbox"' + (got.indexOf(d) >= 0 ? ' checked' : '') + ' onchange="qDoc(\'' + id + '\',\'' + d + '\',this.checked)">' + d + '</label>').join('') + '</div>' +
+    (g.length ? '<details' + (UI.qlLog === id ? ' open' : '') + ' ontoggle="if(this.open)UI.qlLog=\'' + id + '\'"><summary>歷程（' + g.length + '）</summary><table class="small" style="margin-top:6px"><tbody>' + g.map((x, j) => [x, j]).reverse().map(([x, j]) => '<tr><td style="white-space:nowrap"><input type="date" class="inp" aria-label="執行日期" style="width:auto;padding:3px 6px;font-size:13px" value="' + esc(String(x.時間 || '').slice(0, 10)) + '" max="' + today() + '" onchange="qDate(\'' + id + '\',' + j + ',this.value)">' + (x.日期修改 ? '<br><span class="muted">已改日期：' + esc(x.日期修改) + '</span>' : '') + '</td><td>' + (x.自 ? esc(x.自) + ' → ' : '') + stageChip(x.階段) + '</td><td>' + esc(x.更新者 || '') + '</td><td class="muted">' + esc(x.備註 || '') + '</td></tr>').join('') + '</tbody></table></details>' : '') +
+    '<div class="row" style="margin-top:10px"><span class="small muted">' + esc([r.施工單位, r.備註].filter(Boolean).join('　')) + '</span><span class="sp"></span><button class="btn sm" onclick="qForm(\'' + id + '\')">編輯</button><button class="btn sm bad" onclick="qDel(\'' + id + '\')">刪除</button></div></div>';
+  return h + '</div>';
+}
+const qGet = id => (D.insps || []).find(x => x.查驗ID === id);
+async function qStage(id, to) {
+  const r = qGet(id), dE = $('#qd_' + id), date = dE ? dE.value : today(); let note = '';
+  if (date > today()) { toast('執行日期不能晚於今天', 'err'); return render(); }
+  if (to === '退件') { note = await ask('退件原因', { input: true, ph: '例：缺監造簽名、現場需改善…', ok: '確定退件' }); if (note === null) return render(); if (!note.trim()) { toast('請填寫退件原因', 'err'); return render(); } }
+  const miss = qDocs(r).filter(d => list(r.文件).indexOf(d) < 0);
+  if (['紀錄送查', '已完成'].indexOf(to) >= 0 && miss.length && !(await ask('文件尚未備妥', { msg: '還缺：' + miss.join('、') + '。仍要進到「' + to + '」嗎？', ok: '仍要送出' }))) return render();
+  try { const d = await call('setInspStage', { id: id, stage: to, from: r.階段, note: note, date: date }); setData(d.__boot); const w = qDateWarn(qGet(id)); toast(w ? '已更新；' + w : '已更新為「' + to + '」', w ? 'err' : ''); } catch (e) { toast(e.message, 'err'); render(); }
+}
+async function qDate(id, j, date) { if (!date) return render(); UI.qlLog = id; try { await run('editInspDate', { id: id, index: j, date: date }); toast('已修改執行日期'); } catch (e) { render(); } }
+async function qDoc(id, doc, on) { try { await run('setInspDoc', { id: id, doc: doc, on: on }); } catch (e) { render(); } }
+async function qDel(id) { if (!(await ask('刪除這筆查驗？', { msg: '關卡歷程會一併刪除，數量會回到「未列查驗」。', danger: true, ok: '刪除' }))) return; try { await run('deleteInsp', { id: id }); toast('已刪除'); } catch (e) { } }
+function qForm(id, place, nos) {
+  const r = id ? qGet(id) : null, seen = {}, gs = [];
+  (D.contracts || []).slice().sort((a, b) => ctCmp(a.項次, b.項次)).forEach(c => { if (seen[c.項次]) return; const g = qGroup([c.項次]); g.forEach(n => { seen[n] = 1; }); gs.push(g); });
+  const key = r ? qGroup(list(r.項次)).join(',') : nos ? nos.join(',') : '', pl = r ? r.施工地點 : place && place !== NOPLACE ? place : '';
+  openModal('<h2>' + (r ? '編輯查驗' : '新增查驗') + '</h2><label for="qfP">施工地點</label><input class="inp" id="qfP" list="qfPl" value="' + esc(pl) + '" onchange="qfLeft()"><datalist id="qfPl">' + usePlaces().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
+    '<label for="qfN">合約項次</label><select class="inp" id="qfN" onchange="qfMode();qfLeft()"><option value="">— 選擇項次 —</option>' + gs.map(g => '<option value="' + g.join(',') + '"' + (g.join(',') === key ? ' selected' : '') + '>' + esc(g.join('、') + '　' + qName(g)) + '</option>').join('') + '</select>' +
+    '<div class="grid2"><div><label for="qfQ">查驗數量 <span id="qfU"></span></label><input class="inp" id="qfQ" type="number" min="0" step="any" inputmode="decimal" value="' + esc(r ? r.數量 : '') + '"><div class="small muted" id="qfL"></div></div><div><label for="qfM">查驗方式</label><select class="inp" id="qfM">' + Object.keys(QF).map(x => '<option' + (r && r.查驗方式 === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></div></div>' +
+    '<div class="grid2"><div><label for="qfD">項目說明（用途）</label><input class="inp" id="qfD" placeholder="例：照明、插座" value="' + esc(r ? r.項目說明 : '') + '"></div><div><label for="qfUn">施工單位</label><select class="inp" id="qfUn"><option value=""></option>' + uniq(dlUnits().concat(r ? r.施工單位 : '')).filter(Boolean).map(x => '<option' + (r && r.施工單位 === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div></div>' +
+    (r ? '' : '<div class="grid2"><div><label for="qfS">目前關卡</label><select class="inp" id="qfS">' + FLOW.map(x => '<option>' + x + '</option>').join('') + '</select></div><div><label for="qfDt">該關卡日期</label><input class="inp" type="date" id="qfDt" value="' + today() + '" max="' + today() + '"></div></div><div class="small muted">以前就查驗過的，可以直接選到目前的關卡，不用從頭走一遍。</div>') +
+    '<label for="qfO">備註</label><input class="inp" id="qfO" value="' + esc(r ? r.備註 : '') + '"><div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="qfB" onclick="qSave(\'' + (id || '') + '\')">儲存</button></div>');
+  $('#qfB').dataset.q = r ? r.數量 : ''; $('#qfB').dataset.k = r ? r.施工地點 + '|' + key : '';
+  if (!r) qfMode(); const L = qfLeft();
+  if (!r && nos && place !== NOPLACE) { $('#qfQ').value = r3(L); const x = qMatrix().find(x => x.place === place && x.nos.join(',') === key); if (x && x.units.length === 1) $('#qfUn').value = x.units[0]; }
+  if (!r && nos && place === NOPLACE) $('#qfP').focus();
+}
+function qfMode() { const n = $('#qfN').value.split(','), c = ctItem(n[0]); if (c) $('#qfM').value = c.對應大項目 === WCAT ? '僅自檢' : '自檢＋監造'; }   // 鐵材件只做自檢
+/** 這個地點×項次還能列查驗的數量（編輯時加回自己原本的量） */
+function qfLeft() {
+  const p = $('#qfP').value.trim(), k = $('#qfN').value, b = $('#qfB'), x = qMatrix().find(x => x.place === p && x.nos.join(',') === k), left = (x ? x.built - x.insp : 0) + (b.dataset.k === p + '|' + k ? num(b.dataset.q) : 0), u = k ? qUnit(k.split(',')) : '';
+  $('#qfU').textContent = u ? '（' + u + '）' : ''; $('#qfL').textContent = p && k ? '這個地點還沒列查驗的施工量：' + fmtN(Math.max(0, left)) + ' ' + u : ''; return Math.max(0, left);
+}
+async function qSave(id) {
+  const p = { id: id, place: $('#qfP').value.trim(), nos: $('#qfN').value.split(',').filter(Boolean), qty: $('#qfQ').value, mode: $('#qfM').value, desc: $('#qfD').value, unit: $('#qfUn').value, note: $('#qfO').value }, st = id ? '' : $('#qfS').value, dt = id ? '' : $('#qfDt').value, b = $('#qfB'), left = qfLeft();
+  if (!p.place) return toast('請填寫施工地點', 'err'); if (!p.nos.length) return toast('請選擇合約項次', 'err'); if (!(num(p.qty) > 0)) return toast('請填查驗數量', 'err');
+  if (st && st !== '尚未檢驗') { if (QF[p.mode].indexOf(st) < 0) return toast('僅自檢沒有「' + st + '」這一關', 'err'); if (!dt || dt > today()) return toast('請填正確的關卡日期', 'err'); }
+  if (num(p.qty) > left + 0.01 && !window.confirm('查驗數量 ' + fmtN(p.qty) + ' 超過這個地點還沒列查驗的施工量 ' + fmtN(left) + '，仍要儲存嗎？')) return;
+  b.disabled = true;
+  try {
+    let d = await call('saveInsp', p); const nid = d.result.id;
+    if (st && st !== '尚未檢驗') { try { d = await call('setInspStage', { id: nid, stage: st, date: dt }); } catch (e) { toast('查驗已建立，但關卡沒有更新：' + e.message, 'err'); } }
+    closeModal(); UI.qlT = ''; UI.qlS = st === '已完成' ? '已完成' : ''; UI.qlQ = ''; UI.openQ.add(nid); setData(d.__boot); toast('已儲存');
+  } catch (e) { if (e.message !== 'NEED_LOGIN') toast(e.message, 'err'); if ($('#qfB')) $('#qfB').disabled = false; }
+}
 
 /* ########## 模組｜合約：合約項次、核對合約表 ########## */
 /* ---------- 合約項次 ---------- */
@@ -4246,7 +4418,7 @@ PAGES.contract = function () {
     return '<tr><td class="num"><b>' + esc(r.項次) + '</b></td><td>' + esc(r.合約名稱) + (r.備註 ? '<div class="small muted">' + esc(r.備註) + '</div>' : '') + '</td><td>' + esc(r.單位) + '</td>' +
       '<td class="num">' + (r.合約數量 === '' ? '<span class="muted">—</span>' : '<b>' + fmtN(r.合約數量) + '</b>') + '</td>' +
       '<td><span class="chip ' + (r.計價類型 === '僅工資' ? 'warn' : '') + '">' + esc(r.計價類型) + '</span>' + (r.狀態 === '待確認' ? ' <span class="chip bad">待確認</span>' : '') + '</td>' +
-      '<td class="small">' + (r.對應大項目 ? '<span class="chip pri">重量：' + esc(r.對應大項目) + '</span> ' : '') + (ms.length ? ms.map(m => '<span class="chip">' + esc(label(m)) + '</span>').join(' ') : (r.對應大項目 ? '' : '<span class="muted">尚未對應物料</span>')) +
+      '<td class="small">' + (r.對應大項目 ? '<span class="chip pri">重量：' + esc(r.對應大項目) + '</span> ' : '') + (ms.length ? ms.map(m => '<span class="chip">' + esc(label(m)) + '</span>').join(' ') : (r.對應大項目 ? '' : '<span class="muted">尚未對應物料</span>')) + (r.日報單位 ? '<div class="muted">只列在' + esc(r.日報單位) + '的日報</div>' : '') +
       (ms.length > 1 ? '<div class="muted">同一項次由 ' + ms.length + ' 項物料共用</div>' : '') + (pend > 0 ? '<div class="muted">另有工聯單追加 ' + fmtN(pend) + '</div>' : '') + '</td>' +
       '<td style="white-space:nowrap"><button class="btn sm" onclick="ctEdit(\'' + esc(r.項次) + '\')">編輯</button></td></tr>';
   }).join('');
@@ -4270,6 +4442,7 @@ function ctEdit(no) {
     '<div class="grid2"><label>狀態<select class="inp" id="ctState">' + opt(['正式', '待確認'], r.狀態 || '正式') + '</select></label>' +
     '<label>對應大項目（以重量計的項次才填）<select class="inp" id="ctCat"><option value="">（無）</option>' + opt((D.categories || []).filter(Boolean), r.對應大項目 || '') + '</select></label></div>' +
     '<label style="margin-bottom:0">對應物料</label><div id="ctMats"></div><select class="inp" id="ctMatAdd" onchange="ctMatPick(this)"><option value="">＋ 加入對應物料…</option>' + matOpts('', '', x => typeOf(x) === '主材') + '</select>' +
+    '<label>列入哪些施工單位的日報（都不勾＝全部單位）</label><div class="row" style="gap:4px 14px">' + uniq((D.units || []).map(u => u.單位).concat(list(r.日報單位))).filter(Boolean).map(u => '<label class="chk" style="margin:0;min-height:34px"><input type="checkbox" class="ctDU" value="' + esc(u) + '"' + (list(r.日報單位).indexOf(u) >= 0 ? ' checked' : '') + '>' + esc(u) + '</label>').join('') + '</div>' +
     '<label>備註<input class="inp" id="ctNote" value="' + esc(r.備註 || '') + '"></label>' +
     '<div class="row end" style="margin-top:14px">' + (no ? '<button class="btn bad" onclick="ctDel(\'' + esc(no) + '\')">刪除</button><span class="sp"></span>' : '') + '<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" onclick="ctSave(\'' + esc(no) + '\')">儲存</button></div>');
   ctMatDraw();
@@ -4284,8 +4457,8 @@ function ctMatDraw() {
     '<div class="small muted">沒有對應物料：施工數量由施工日報登錄</div>';
 }
 async function ctSave(orig) {
-  const p = { 原項次: orig, 項次: $('#ctNo').value.trim(), 合約名稱: $('#ctName').value, 單位: $('#ctUnit').value, 合約數量: $('#ctQty').value, 計價類型: $('#ctType').value, 狀態: $('#ctState').value, 對應大項目: $('#ctCat').value, 對應物料: CT_MATS, 備註: $('#ctNote').value };
-  if (verLt(D.version, '2026-12-29.3')) return toast('後端 Code.gs 還不是最新版，需要 2026-12-29.3 以上。請先更新並重新部署 Code.gs', 'err');
+  const p = { 原項次: orig, 項次: $('#ctNo').value.trim(), 合約名稱: $('#ctName').value, 單位: $('#ctUnit').value, 合約數量: $('#ctQty').value, 計價類型: $('#ctType').value, 狀態: $('#ctState').value, 對應大項目: $('#ctCat').value, 對應物料: CT_MATS, 日報單位: $$('.ctDU').filter(x => x.checked).map(x => x.value), 備註: $('#ctNote').value };
+  if (verLt(D.version, '2026-12-29.4')) return toast('後端 Code.gs 還不是最新版，需要 2026-12-29.4 以上。請先更新並重新部署 Code.gs', 'err');
   try { await run('contractSave', p); closeModal(); toast('已儲存'); } catch (e) { /* run 已顯示錯誤 */ }
 }
 async function ctDel(no) {
