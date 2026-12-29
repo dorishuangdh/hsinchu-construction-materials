@@ -224,7 +224,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-28.3';   // 前端版本
+const APP_VER = '2026-12-29.1';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -3245,6 +3245,76 @@ async function delTxn(id) {
   const t = (D.txns || []).find(x => x.異動ID === id);
   const ok = await ask('刪除這筆紀錄？', { msg: t.類型 === '入庫' ? '這是進場紀錄，會一併刪除該批的進場批次與自檢文件追蹤。' : '刪除後庫存會重新計算。', danger: true, ok: '刪除' });
   if (ok) { await run('deleteTxn', { id: id }); toast('已刪除'); }
+}
+
+/* ---------- 合約項次 ---------- */
+const ctNosOf = text => { const t = String(text || '').trim(), out = [], m = t.match(/^(\d+(?:\/\d+)*)\./); let rest = t; if (m) { m[1].split('/').forEach(x => out.push(Number(x))); rest = t.slice(m[0].length); } const re = /\/(\d+)\./g; let k; while ((k = re.exec(rest))) out.push(Number(k[1])); return uniq(out); };
+const ctWoPend = m => { const a = pj(m.工聯單明細); return Array.isArray(a) ? a.filter(x => x && !x.merged).reduce((s, x) => s + num(x.qty), 0) : 0; };
+function ctLinks() { const L = {}; (D.materials || []).forEach(m => ctNosOf(m.合約項目).forEach(n => (L[n] = L[n] || []).push(m))); return L; }
+PAGES.contract = function () {
+  const rows = (D.contracts || []).slice().sort((a, b) => num(a.項次) - num(b.項次)), L = ctLinks();
+  const f = UI.ctF || '', q = (UI.ctQ || '').toLowerCase();
+  const isW = r => r.對應大項目 && !L[num(r.項次)];
+  const pass = r => (!f || (f === '未對應物料' ? !(L[num(r.項次)] || []).length && !r.對應大項目 : f === '待確認' ? r.狀態 === '待確認' : r.計價類型 === f)) && (!q || (r.項次 + ' ' + r.合約名稱 + ' ' + r.備註).toLowerCase().indexOf(q) >= 0);
+  const cnt = { all: rows.length, w: rows.filter(r => r.計價類型 === '僅工資').length, p: rows.filter(r => r.狀態 === '待確認').length, u: rows.filter(r => !(L[num(r.項次)] || []).length && !r.對應大項目).length };
+  const body = rows.filter(pass).map(r => {
+    const ms = L[num(r.項次)] || [], pend = ms.reduce((s, m) => s + ctWoPend(m), 0);
+    return '<tr><td class="num"><b>' + esc(r.項次) + '</b></td><td>' + esc(r.合約名稱) + (r.備註 ? '<div class="small muted">' + esc(r.備註) + '</div>' : '') + '</td><td>' + esc(r.單位) + '</td>' +
+      '<td class="num">' + (r.合約數量 === '' ? '<span class="muted">—</span>' : '<b>' + fmtN(r.合約數量) + '</b>') + '</td>' +
+      '<td><span class="chip ' + (r.計價類型 === '僅工資' ? 'warn' : '') + '">' + esc(r.計價類型) + '</span>' + (r.狀態 === '待確認' ? ' <span class="chip bad">待確認</span>' : '') + '</td>' +
+      '<td class="small">' + (r.對應大項目 ? '<span class="chip pri">重量：' + esc(r.對應大項目) + '</span> ' : '') + (ms.length ? ms.map(m => '<span class="chip">' + esc(label(m)) + '</span>').join(' ') : (r.對應大項目 ? '' : '<span class="muted">尚未對應物料</span>')) +
+      (ms.length > 1 ? '<div class="muted">同一項次由 ' + ms.length + ' 項物料共用</div>' : '') + (pend > 0 ? '<div class="muted">另有工聯單追加 ' + fmtN(pend) + '</div>' : '') + '</td>' +
+      '<td style="white-space:nowrap"><button class="btn sm" onclick="ctEdit(\'' + esc(r.項次) + '\')">編輯</button></td></tr>';
+  }).join('');
+  const chip = (k, t) => '<button class="btn sm' + (f === k ? ' pri' : '') + '" onclick="UI.ctF=\'' + k + '\';render()">' + t + '</button>';
+  return '<div class="card"><div class="row"><h2 style="margin:0">合約項次</h2><span class="sp"></span>' + (isAdmin() ? '<button class="btn" onclick="ctOpenImport()">核對合約表</button>' : '') + '<button class="btn pri" onclick="ctEdit(\'\')">＋ 新增項次</button></div>' +
+    '<p class="small muted" style="margin:6px 0">合約變更時，名稱只要有一點不同就視為新增項次。同一種材料對應多個項次時，施工進度與請款會合併計算。</p>' +
+    '<div class="row" style="gap:6px;flex-wrap:wrap">' + chip('', '全部 ' + cnt.all) + chip('僅工資', '僅工資 ' + cnt.w) + chip('待確認', '待確認 ' + cnt.p) + chip('未對應物料', '未對應物料 ' + cnt.u) +
+    '<input class="inp" style="flex:1;min-width:160px" placeholder="🔍 項次或名稱" value="' + esc(UI.ctQ || '') + '" id="q_ctQ" oninput="UI.ctQ=this.value;rerenderKeep(this)"></div>' +
+    '<div class="tbl" style="margin-top:10px"><table><thead><tr><th class="num">項次</th><th>合約名稱</th><th>單位</th><th class="num">合約數量</th><th>計價</th><th>對應物料</th><th></th></tr></thead><tbody>' +
+    (body || '<tr><td colspan="7" class="empty">' + (rows.length ? '沒有符合的項次' : '尚未建立合約項次。管理員可按「核對合約表」匯入。') + '</td></tr>') + '</tbody></table></div></div>';
+};
+function ctEdit(no) {
+  const r = (D.contracts || []).find(x => x.項次 === String(no)) || {};
+  const opt = (a, v) => a.map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('');
+  openModal('<h2>' + (no ? '編輯項次 ' + esc(no) : '新增合約項次') + '</h2>' +
+    '<div class="grid2"><label>項次<input class="inp" id="ctNo" inputmode="numeric" value="' + esc(r.項次 || '') + '"></label><label>單位<input class="inp" id="ctUnit" value="' + esc(r.單位 || '') + '"></label></div>' +
+    '<label>合約名稱<textarea class="inp" id="ctName" style="min-height:60px">' + esc(r.合約名稱 || '') + '</textarea></label>' +
+    '<div class="grid2"><label>合約數量（僅工資可留空）<input class="inp" id="ctQty" type="number" step="any" min="0" inputmode="decimal" value="' + esc(r.合約數量 || '') + '"></label>' +
+    '<label>計價類型<select class="inp" id="ctType">' + opt(['連工帶料', '僅工資'], r.計價類型 || '連工帶料') + '</select></label></div>' +
+    '<div class="grid2"><label>狀態<select class="inp" id="ctState">' + opt(['正式', '待確認'], r.狀態 || '正式') + '</select></label>' +
+    '<label>對應大項目（以重量計的項次才填）<select class="inp" id="ctCat"><option value="">（無）</option>' + opt((D.categories || []).filter(Boolean), r.對應大項目 || '') + '</select></label></div>' +
+    '<label>備註<input class="inp" id="ctNote" value="' + esc(r.備註 || '') + '"></label>' +
+    '<div class="row end" style="margin-top:14px">' + (no ? '<button class="btn bad" onclick="ctDel(\'' + esc(no) + '\')">刪除</button><span class="sp"></span>' : '') + '<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" onclick="ctSave(\'' + esc(no) + '\')">儲存</button></div>');
+}
+async function ctSave(orig) {
+  const p = { 原項次: orig, 項次: $('#ctNo').value.trim(), 合約名稱: $('#ctName').value, 單位: $('#ctUnit').value, 合約數量: $('#ctQty').value, 計價類型: $('#ctType').value, 狀態: $('#ctState').value, 對應大項目: $('#ctCat').value, 備註: $('#ctNote').value };
+  if (verLt(D.version, '2026-12-29.2')) return toast('後端 Code.gs 還不是最新版，需要 2026-12-29.2 以上。請先更新並重新部署 Code.gs', 'err');
+  try { await run('contractSave', p); closeModal(); toast('已儲存'); } catch (e) { /* run 已顯示錯誤 */ }
+}
+async function ctDel(no) {
+  if (!(await ask('刪除項次 ' + no + '？', { msg: '已有物料對應的項次不能刪除。', danger: true, ok: '刪除' }))) return;
+  try { await run('contractDelete', { 項次: no }); closeModal(); toast('已刪除'); } catch (e) { }
+}
+async function ctOpenImport() {
+  if (verLt(D.version, '2026-12-29.2')) return toast('後端 Code.gs 還不是最新版，需要 2026-12-29.2 以上。請先更新並重新部署 Code.gs', 'err');
+  openModal('<h2>核對合約表</h2><p class="small muted">比對中…</p>', true);
+  let d; try { d = await call('contractPreview', {}); } catch (e) { closeModal(); return toast(e.message, 'err'); }
+  const s = d.統計 || {}, todo = d.物料.filter(x => x.處理 !== '一致');
+  const need = (s.新增 || 0) + todo.filter(x => x.處理 === '拆分追加' || x.處理 === '修正為合約表').length;
+  openModal('<h2>核對合約表（DA-A057 合約表 0E 版）</h2>' +
+    '<div class="row" style="gap:6px;flex-wrap:wrap"><span class="chip ok">一致 ' + (s.一致 || 0) + '</span><span class="chip pri">新增項次 ' + (s.新增 || 0) + '</span><span class="chip warn">數量不同 ' + (s.數量不同 || 0) + '</span><span class="chip bad">名稱不同 ' + (s.名稱不同 || 0) + '</span></div>' +
+    '<p class="small muted" style="margin:8px 0">名稱只要有一點不同就視為新增項次，不做模糊配對。第 3 項（吊管支架）以重量計，對應「吊管支架」大類；第 71～99 項燈具先列為「待確認」；第 103～107 項為僅工資（業主供料）。</p>' +
+    '<h3 style="margin:10px 0 4px">物料的合約數量（' + d.物料.length + ' 項有項次，' + todo.length + ' 項需處理）</h3>' +
+    (todo.length ? '<div class="tbl"><table><thead><tr><th>物料</th><th>項次</th><th class="num">合約表</th><th class="num">系統現有</th><th>處理</th></tr></thead><tbody>' + todo.map(x => '<tr><td>' + esc(x.名稱) + '</td><td>' + esc(x.項次.join('、')) + '</td><td class="num">' + fmtN(x.合約表數量) + '</td><td class="num">' + (x.系統數量 == null ? '—' : fmtN(x.系統數量)) + '</td><td class="small">' +
+      (x.處理 === '拆分追加' ? '合約數量改為 ' + fmtN(x.合約表數量) + '，差額 <b>' + fmtN(x.差額) + '</b> 記為工聯單追加（單號待補）' : x.處理 === '修正為合約表' ? '改為合約表數量（差 ' + fmtN(x.差額) + '，視為四捨五入）' : esc(x.處理)) + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="small muted">全部一致，不需處理。</div>') +
+    (d.無項次物料.length ? '<h3 style="margin:10px 0 4px">只有名稱、沒有項次的物料（' + d.無項次物料.length + '）</h3><div class="small muted">' + d.無項次物料.map(x => esc(x.名稱)).join('、') + '<br>多半是工聯單新增的材料，不在合約表內；這次不會更動。</div>' : '') +
+    '<h3 style="margin:10px 0 4px">合約表有、但還沒有物料對應的項次（' + d.未對應物料的項次.length + '）</h3><div class="small muted">' + esc(d.未對應物料的項次.join('、')) + '</div>' +
+    '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">關閉</button>' + (need ? '<button class="btn pri" onclick="ctApply()">確認套用</button>' : '') + '</div>', true);
+}
+async function ctApply() {
+  if (!(await ask('套用合約表？', { msg: '會建立缺少的合約項次，並依上表調整物料的合約數量。不會刪除任何資料。', ok: '套用' }))) return;
+  try { const d = await run('contractApply', {}); const r = (d && d.result) || {}; closeModal(); toast('已建立 ' + (r.新增項次 || 0) + ' 個項次；拆分追加 ' + (r.拆分追加 || 0) + ' 筆、修正 ' + (r.修正數量 || 0) + ' 筆'); } catch (e) { }
 }
 
 /* ---------- 材料管理 ---------- */
