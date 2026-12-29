@@ -233,6 +233,8 @@ tr.sub td{background:#fbfcfd}
 @media(max-width:640px){.dbp{grid-template-columns:96px minmax(0,1fr) 50px;gap:8px}.dash-r{flex-wrap:wrap;justify-content:center}.dash-r>div{flex-basis:100%!important;min-width:0!important}}
 .baamt{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-top:12px;padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:#f8fafd}.baamt b{font-size:24px}.baamt small{color:var(--muted)}
 .basum{margin-top:12px;border-top:2px solid var(--ink);padding-top:8px}.basum>div{display:flex;justify-content:space-between;gap:12px;padding:4px 0}.basum b{font-size:18px}
+
+.ctm .chip{white-space:normal;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -278,7 +280,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-29.18';   // 前端版本
+const APP_VER = '2026-12-29.20';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -607,8 +609,8 @@ const SET_TABS = [['perm', '頁面權限'], ['user', '帳號管理'], ['list', '
 const AREAS = [
   { id: 'overview', name: '總覽', pages: ['dash', 'todo'] },
   { id: 'material', name: '材料管理', pages: ['stock', 'material', 'purchase', 'receive', 'issue', 'log'] },
-  { id: 'works', name: '工程管理', pages: ['progress', 'daily', 'record'] },
-  { id: 'quality', name: '品質管理', pages: ['inspect', 'review', 'quality'] },
+  { id: 'works', name: '工程管理', pages: ['progress', 'area', 'daily', 'record', 'drawing'] },
+  { id: 'quality', name: '品質管理', pages: ['inspect', 'review', 'quality', 'defect'] },
   { id: 'contract', name: '合約與請款', pages: ['billing', 'billwork', 'bill2', 'billno', 'contract', 'ctchg'] },
   { id: 'report', name: '報表管理', pages: ['monthly', 'analysis'] },
   { id: 'settings', name: '系統設定', pages: ['settings'] }
@@ -900,7 +902,7 @@ PAGES.dash = function () {
     P.cats.map(x => '<div class="dbp"><span>' + esc(catLabel(x.c)) + '</span>' + progBar(x.s.avg) + '<b>' + pctTxt(x.s.avg) + '</b></div>').join('') + '</div></div></div>';
   h += '<div class="dash2"><div class="card">' + dbHead('材料自檢', 'review') + '<div class="kpis">' + dbK('', '進場批次', its.length, '批') + dbK('ok', '送審完成', nB('已完成'), '批') + (D.docs ? dbK(its.some(x => gapOf(x.b).length) ? 'bad' : '', '待補件', its.filter(x => gapOf(x.b).length).length, '批') : '') + '</div>' + dbFlow(S.map(s => [s, nB(s)])) + '</div>';
   if (D.insps) { const q = D.insps, n = s => q.filter(r => r.階段 === s).length, w = qMatrix().filter(x => x.built - x.insp > 0.01).length;
-    h += '<div class="card">' + dbHead('施工查驗', 'quality') + '<div class="kpis">' + dbK('', '查驗紀錄', q.length, '筆') + dbK('ok', '查驗完成', n('已完成'), '筆') + dbK(w ? 'warn' : '', '未列查驗', w, '項（已施工）') + '</div>' + dbFlow(S.map(s => [s, n(s)])) + '</div>'; }
+    h += '<div class="card">' + dbHead('施工查驗', 'quality') + '<div class="kpis">' + dbK('', '查驗紀錄', q.length, '筆') + dbK('ok', '查驗完成', n('已完成'), '筆') + dbK(w ? 'warn' : '', '未列查驗', w, '項（已施工）') + (D.defects ? (n => dbK(n ? 'bad' : '', '未結案缺失', n, '筆'))(D.defects.filter(x => x.狀態 !== '已結案').length) : '') + '</div>' + dbFlow(S.map(s => [s, n(s)])) + '</div>'; }
   h += '</div>';
   const Q = dbQuota(), full = Q.filter(x => x.c > 0 && x.built >= x.c - 0.01).length;
   h += '<div class="card">' + dbHead('請款及合約額度', 'contract') + '<div class="kpis">' + dbK('', '合約項次', (D.contracts || []).length, '項') + dbK('pri', '已有施工', Q.filter(x => x.built > 0.01).length, '組項次') + dbK('ok', '已請材料款', Q.filter(x => x.mat > 0.01).length, '組項次') + (D.workBills ? dbK('ok', '已請施工款', Q.filter(x => x.work > 0.01).length, '組項次') : '') + dbK(full ? 'warn' : '', '施工已達合約數量', full, '組項次') + '</div>' +
@@ -924,6 +926,8 @@ function tdItems() {
   if (can('inspect')) { const gp = its.filter(x => gapOf(x.b).length); add(true, Q, '已送審但文件還沒補齊', gp.length, '批', 'inspect', gp.map(x => nm(x) + '　缺 ' + gapOf(x.b).length + ' 份'), 'bad'); }
   if (can('quality')) { const r = D.insps || [], g = x => list(x.施工地點).join('、') + '　' + qName(list(x.項次)), rj = r.filter(x => x.階段 === '退件'), fl = r.filter(x => ['已完成', '退件'].indexOf(x.階段) < 0), w = qMatrix().filter(x => x.built - x.insp > 0.01);
     add(true, Q, '施工查驗被退件', rj.length, '筆', 'quality', rj.map(g), 'bad', "UI.qlT='';UI.qlS='退件'"); add(true, Q, '施工查驗進行中', fl.length, '筆', 'quality', fl.map(x => g(x) + '　' + x.階段), '', "UI.qlT='';UI.qlS=''"); add(true, Q, '已施工、還沒列入查驗', w.length, '項', 'quality', w.map(x => x.place + '　' + qName(x.nos)), 'warn', "UI.qlT='wait'"); }
+  if (can('defect')) { const f = D.defects || [], g = x => x.編號 + '　' + x.施工地點 + '　' + x.缺失說明 + (x.改善期限 ? '（期限 ' + dfD(x.改善期限) + '）' : ''), ov = f.filter(dfOver), w = f.filter(x => x.狀態 === '待改善' && !dfOver(x)), c = f.filter(x => x.狀態 === '待複驗');
+    add(true, Q, '缺失改善已逾期', ov.length, '筆', 'defect', ov.map(g), 'bad', "UI.dfS='over'"); add(true, Q, '缺失待改善', w.length, '筆', 'defect', w.map(g), 'warn', "UI.dfS='待改善'"); add(true, Q, '缺失待複驗', c.length, '筆', 'defect', c.map(g), '', "UI.dfS='待複驗'"); }
   if (can('billing')) { const g = matGroups().gs.filter(x => x.ok && x.avail > 0.01 && x.room > 0.001); add(true, B, '材料可以請款', g.length, '組項次', 'billing', g.map(x => qNoTxt(x.nos) + '　' + qName(x.nos) + '　可請 ' + fmtN(baPlanAct(x).act) + ' ' + x.u + (x.r < 1 ? '（八折）' : x.held > 0.01 ? '（含補請 ' + fmtN(x.held) + '）' : '')), 'ok', "UI.wbT=''"); }
   if (can('bill2')) { const g = b2Rows().filter(r => r.free); add(true, B, '待二次請款的批次可以請了', g.length, '批', 'bill2', g.map(r => label(r.y.m) + '　剩 ' + fmtN(r.y.wait) + ' ' + r.x.u), 'ok', "UI.b2F='ok'"); }
   if (can('billwork')) { const g = wbGroups().filter(x => x.avail > 0.01); add(true, B, '施工可以請款', g.length, '組項次', 'billwork', g.map(x => qNoTxt(x.nos) + '　' + qName(x.nos) + '　可請 ' + fmtN(x.avail) + ' ' + x.u), 'ok', "UI.wbT=''"); }
@@ -2343,7 +2347,7 @@ function plCh(id) {
   else { inp.classList.add('hide'); inp.value = s.value; }
   inp.dispatchEvent(new Event('input', { bubbles: true }));
 }
-function usePlaces() { return uniq((D.usages || []).map(u => u.施工地點).concat((D.txns || []).map(t => t.施工地點)).map(x => String(x || '').trim()).filter(Boolean)).sort(plCmp); }
+function usePlaces() { return uniq((D.usages || []).map(u => u.施工地點).concat((D.txns || []).map(t => t.施工地點), (D.areas || []).map(a => a.區域)).map(x => String(x || '').trim()).filter(Boolean)).sort(plCmp); }
 function useSelTog(id, on) { const s = UI.useSel || (UI.useSel = new Set()); on ? s.add(id) : s.delete(id); render(); }
 const USE = { id: '', rows: [], unit: '', workers: [], f: 1, uu: '', iu: '', cv: false };
 /** 施工單位與當天施工人員（勾選）：id 前綴區分單筆／批次 */
@@ -3931,6 +3935,138 @@ function recordDetail(m) {
 }
 function toggleSet(set, id) { set.has(id) ? set.delete(id) : set.add(id); render(); }
 
+/* ########## 模組｜工程：施工區域、設計圖清單 ########## */
+/* 區域＝棟別編號＋樓層（例：911管理大樓-2F）。圖號由設計圖清單依編號與樓層自動帶出，也可以逐區調整。
+   已施工、已列查驗的數量沿用施工查驗的計算（領料施工地點＋施工日報）。 */
+const arCode = s => { s = String(s || '').trim(); return s === '全區' || s.indexOf('全區／') === 0 ? '000' : (s.match(/^(\d{3})/) || [''])[0]; };
+const arFl = s => { s = String(s || '').toUpperCase().replace(/樓/g, 'F').replace(/^R\d*F$/, 'RF'); return s; };
+const arFloor = p => { const m = String(p || '').toUpperCase().match(/-\s*(B?\d+F|BF|R\d*F)\s*$/); return m ? arFl(m[1]) : ''; };
+const drFloors = d => list(d.樓層).map(arFl).filter(x => x && x !== '未標示');   // 未標示＝整棟適用
+const DR_CAT = ['動力', '線槽埋管', '插座', '照明', '資通訊', '監視', '門禁'];
+const drCmp = (a, b) => { const i = x => { const k = DR_CAT.indexOf(x.類別); return k < 0 ? 99 : k; }; return i(a) - i(b) || a.圖號.localeCompare(b.圖號); };
+const arSet = name => (D.areas || []).find(r => r.區域 === name), arPlan = r => (r && pj(r.項次計畫)) || [];
+/** 依編號與樓層找圖；同一圖號拆成多列的只留符合樓層的那列 */
+function arAuto(place) {
+  const c = arCode(place), f = arFloor(place), seen = {}; if (!c) return [];
+  return (D.drawings || []).filter(d => { if (arCode(d.區域) !== c || (c === '000' && DR_CAT.indexOf(d.類別) < 0)) return false; const fs = drFloors(d); if (f && fs.length && fs.indexOf(f) < 0) return false; if (seen[d.圖號]) return false; seen[d.圖號] = 1; return true; }).sort(drCmp);
+}
+function arDraws(place) {
+  const s = arSet(place), own = s && s.圖號 ? list(s.圖號) : null; if (!own) return arAuto(place);
+  const A = {}; arAuto(place).forEach(d => { A[d.圖號] = d; }); return own.map(n => A[n] || (D.drawings || []).find(d => d.圖號 === n)).filter(Boolean).sort(drCmp);
+}
+/** 圖上材料 → 合約名稱 */
+const DR_MAT = [['PVC管20mm', /硬質聚氯乙烯塑膠管，.*(標稱3\/4"|標稱20mm)/], ['PVC管28mm', /硬質聚氯乙烯塑膠管，標稱1"$/], ['PVC管41mm', /硬質聚氯乙烯塑膠管，標稱1 1\/2"/], ['RSG管20mm', /^RSG管 3\/4"/], ['絞線5.5mm', /絞線，5\.5mm/], ['絞線3.5mm', /絞線，3\.5mm/], ['2C-1.25mm', /2C-1\.25mm/], ['4C-0.75mm', /4C-0\.75mm/], ['4C-0.5mm', /4C-0\.5mm/], ['磁簧線', /2C-磁簧線/], ['光纖', /單模光纖，24芯/], ['電話電纜', /PE-PVC屋內電纜/]];
+/** 設備類沒有標在圖上材料欄，依名稱判斷屬於哪一類圖 */
+const DR_EQ = [['資通訊', /電話|網路插座|無線網路|端子板|配線箱|配線架|洩水箱|機櫃，|交換器|跳接面板/], ['監視', /閉路電視/], ['門禁', /門禁/], ['插座', /插座|出線口/], ['照明', /燈|T-BAR|切.*開關|三路開關/]];
+function drHit(d, nos) {
+  const ns = nos.map(n => String((ctItem(n) || {}).合約名稱 || '').trim()), ks = list(d.圖上材料);
+  if (DR_MAT.some(m => ks.some(k => k.indexOf(m[0]) === 0) && ns.some(n => m[1].test(n)))) { if (!ns.some(n => /4C-0\.75mm/.test(n))) return true; return d.類別 === '門禁' ? ns.some(n => !/電信/.test(n)) : ns.some(n => /電信/.test(n)); }   // 4C-0.75 有兩個項次：監視用電信電纜、門禁用一般電纜
+  if (ks.indexOf('Cat.6網路線') >= 0 && (arCode(d.區域) === '000' ? ns.some(n => /CAT\.?\s?6.*室外/i.test(n)) : ns.some(n => /UTP\)\s*Cat\.?\s?6/i.test(n)))) return true;
+  if (arCode(d.區域) === '000' && d.類別 === '照明' && ks.some(k => /XLPE/.test(k)) && ns.some(n => /3C XLPE/.test(n))) return true;
+  return ns.some(n => { const e = DR_EQ.find(x => x[1].test(n)); return e && e[0] === d.類別; });
+}
+const drFor = (place, nos) => arDraws(place).filter(d => drHit(d, nos));
+/** 施工查驗用：依地點、項次與用途（照明、插座…）找圖號 */
+function drInsp(r) {
+  const o = [], t = String(r.項目說明 || ''), use = DR_CAT.filter(c => t.indexOf(c) >= 0), nos = list(r.項次);
+  list(r.施工地點).forEach(p => drFor(p, nos).forEach(d => { if ((!use.length || use.indexOf(d.類別) >= 0) && !o.some(x => x.圖號 === d.圖號)) o.push(d); })); return o;
+}
+const drNos = a => a.map(d => '<span style="white-space:nowrap">' + esc(d.圖號) + '</span>').join('、<wbr>');
+/** 所有區域：已登記過的施工地點＋設定過的＋設計圖上的棟別樓層（同編號同樓層視為同一區，名稱用現場的寫法） */
+function arList() {
+  const o = [], key = {}, pre = {}, add = n => { if (!n || o.indexOf(n) >= 0) return; o.push(n); const c = arCode(n); if (c) { key[c + '|' + arFloor(n)] = 1; if (!pre[c] && arFloor(n)) pre[c] = n.replace(/-[^-]*$/, ''); } };
+  usePlaces().forEach(add); (D.insps || []).forEach(r => list(r.施工地點).forEach(add)); (D.dailyItems || []).forEach(r => add(String(r.施工地點 || '').trim()));
+  const B = {}; (D.drawings || []).forEach(d => { const c = arCode(d.區域); if (!c) return; const b = B[c] = B[c] || { n: d.區域, f: [] }; drFloors(d).forEach(f => { if (f !== '全區' && b.f.indexOf(f) < 0) b.f.push(f); }); });
+  Object.keys(B).forEach(c => { if (c === '000') return add('全區'); (B[c].f.length ? B[c].f : ['']).forEach(f => { if (!key[c + '|' + f]) add((f && pre[c]) || B[c].n ? ((f && pre[c]) || B[c].n) + (f ? '-' + f : '') : ''); }); });
+  return o.sort((a, b) => (a === '全區') - (b === '全區') || !arCode(a) - !arCode(b) || plCmp(a, b));
+}
+/** 一個區域的項次：有施工、有查驗或有設定的 */
+function arRows(name, M) {
+  const o = {}, at = g => o[g.join()] = o[g.join()] || { nos: g, plan: null, built: 0, insp: 0, done: 0, last: '' };
+  M.filter(x => x.place === name).forEach(x => Object.assign(at(x.nos), { built: x.built, insp: x.insp, done: x.done, last: x.last }));
+  arPlan(arSet(name)).forEach(p => { const g = qGroup([p.no]); if (!g.length) return; const r = at(g); r.plan = p.qty === '' ? (r.plan || '') : r3(num(r.plan) + num(p.qty)); });
+  return Object.keys(o).map(k => o[k]).sort((a, b) => ctCmp(a.nos[0], b.nos[0]));
+}
+if (!UI.openAr) UI.openAr = new Set();
+PAGES.area = function () {
+  const M = qMatrix(), A = arList().map(n => ({ n: n, s: arSet(n), rs: arRows(n, M), ds: arDraws(n) })), q = (UI.arQ || '').toLowerCase(), f = UI.arF || '', on = a => a.rs.length || a.s, lost = M.filter(x => x.place === NOPLACE);
+  const rs = A.filter(a => (f === 'all' || (f === 'plan' ? a.s : on(a))) && (!q || (a.n + ' ' + a.ds.map(d => d.圖號).join(' ')).toLowerCase().indexOf(q) >= 0));
+  const bt = (k, t) => '<button class="btn sm' + (f === k ? ' pri' : '') + '" onclick="UI.arF=\'' + k + '\';render()">' + t + '</button>';
+  return '<div class="card"><div class="row"><h2 style="margin:0">施工區域</h2><span class="sp"></span><button class="btn" onclick="arForm(\'\')">＋ 新增區域</button></div><p class="small muted" style="margin:6px 0 10px">圖號依棟別編號與樓層，從「設計圖清單」自動帶出。已施工的數量來自領料施工地點登記與施工日報。</p>' +
+    '<div class="row" style="gap:6px">' + bt('', '有施工或已設定 ' + A.filter(on).length) + bt('plan', '已設定項次 ' + A.filter(a => a.s).length) + bt('all', '全部區域 ' + A.length) + '<input class="inp" style="flex:1;min-width:160px" placeholder="🔍 區域或圖號" value="' + esc(UI.arQ || '') + '" id="q_arQ" oninput="UI.arQ=this.value;rerenderKeep(this)"></div></div>' +
+    (rs.map(arFold).join('') || '<div class="card empty">沒有符合的區域</div>') +
+    (lost.length && !f && !q ? '<p class="small muted">另有 ' + lost.length + ' 組項次的施工量沒有登記地點，沒有列在上面的區域。</p>' : '');
+};
+function arFold(a) {
+  const open = UI.openAr.has(a.n), n = esc(a.n).replace(/'/g, '&#39;'), hasQ = !!D.insps, st = r => r.built <= 0.01 ? '<span class="chip">未施工</span>' : r.plan && r.built >= num(r.plan) - 0.01 ? '<span class="chip ok">已達預計</span>' : '<span class="chip pri">施工中</span>';
+  let h = '<div class="fold' + (open ? ' open' : '') + '"><div class="hd" role="button" tabindex="0" data-n="' + n + '" onkeydown="if(event.key===\'Enter\')this.click()" onclick="toggleSet(UI.openAr,this.dataset.n)"><span class="caret">▶</span><b>' + esc(a.n) + '</b><span class="small muted" style="flex:1 1 260px;min-width:0;overflow-wrap:anywhere">' + (a.ds.length ? '圖號：' + drNos(a.ds) : '沒有對應的圖號') + '</span>' +
+    (a.rs.length ? '<span class="small muted">' + a.rs.filter(r => r.built > 0.01).length + '／' + a.rs.length + ' 項已施工</span>' : '<span class="small muted">尚未施工</span>') + '</div>';
+  if (!open) return h + '</div>';
+  h += '<div class="bd">' + (a.rs.length ? '<div class="tbl"><table><thead><tr><th class="num">項次</th><th>合約名稱</th><th>圖號</th><th class="num">預計數量</th><th class="num">已施工</th>' + (hasQ ? '<th class="num">已列查驗</th><th class="num">查驗完成</th>' : '') + '<th>狀態</th></tr></thead><tbody>' + a.rs.map(r => { const u = ' ' + esc(qUnit(r.nos)), v = x => x > 0.01 ? fmtN(baR(x)) + u : '—', ds = a.ds.filter(d => drHit(d, r.nos));
+    return '<tr><td class="num"><b>' + esc(r.nos.join('、')) + '</b></td><td style="min-width:180px">' + esc(qName(r.nos)) + '</td><td class="small" style="min-width:190px">' + (ds.map(d => esc(d.類別) + ' ' + esc(d.圖號)).join('<br>') || '—') + '</td><td class="num">' + (r.plan ? fmtN(r.plan) + u : '—') + '</td><td class="num"' + (r.plan && r.built > num(r.plan) + 0.01 ? ' style="color:var(--bad);font-weight:700" title="超過預計數量"' : '') + '>' + v(r.built) + '</td>' + (hasQ ? '<td class="num">' + v(r.insp) + '</td><td class="num">' + v(r.done) + '</td>' : '') + '<td style="white-space:nowrap">' + st(r) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="small muted">還沒有施工，也還沒設定要施作的項次。</p>') +
+    '<details><summary>這個區域的設計圖（' + a.ds.length + '）</summary>' + drTable(a.ds) + '</details>' + (a.s && a.s.備註 ? '<p class="small muted">' + esc(a.s.備註) + '</p>' : '') +
+    '<div class="row" style="margin-top:10px"><button class="btn pri sm" data-n="' + n + '" onclick="arForm(this.dataset.n)">設定項次與圖號</button><span class="sp"></span>' + (a.s ? '<button class="btn bad sm" data-n="' + n + '" onclick="arDel(this.dataset.n)">清除設定</button>' : '') + '</div></div>';
+  return h + '</div>';
+}
+const drTable = ds => ds.length ? '<div class="tbl" style="margin-top:6px"><table><thead><tr><th>圖號</th><th>設計圖名稱</th><th>區域</th><th>樓層</th><th>類別</th><th>圖上材料</th></tr></thead><tbody>' + ds.map(d => '<tr><td style="white-space:nowrap"><b>' + esc(d.圖號) + '</b></td><td style="min-width:170px">' + esc(d.名稱) + (d.備註 ? '<div class="small muted">' + esc(d.備註) + '</div>' : '') + '</td><td class="small">' + esc(d.區域) + '</td><td class="small" style="white-space:nowrap">' + esc(d.樓層) + '</td><td class="small" style="white-space:nowrap">' + esc(d.類別) + '</td><td class="small" style="min-width:200px">' + esc(d.圖上材料) + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="small muted">沒有對應的設計圖</div>';
+
+/* ---------- 設定一個區域 ---------- */
+let AR = null;
+function arForm(name) {
+  if (verLt(D.version, '2026-12-29.20')) return toast('後端 Code.gs 需要 2026-12-29.20 以上', 'err');
+  const s = name ? arSet(name) : null; AR = { isNew: !name, n: name, own: !!(s && s.圖號), ds: name ? arDraws(name).map(d => d.圖號) : [], items: [], note: s ? s.備註 : '' };
+  const put = (g, q) => { if (g.length && !AR.items.some(x => x.nos.join() === g.join())) AR.items.push({ nos: g, no: g[0], qty: q }); };
+  arPlan(s).forEach(p => { const g = qGroup([p.no]); put(g, p.qty); const x = AR.items.find(i => i.nos.join() === g.join()); if (x) x.no = p.no; }); if (name) arRows(name, qMatrix()).forEach(r => put(r.nos, ''));
+  arDraw();
+}
+/** 圖上有標示、還沒加入的項次 */
+function arHint() { const ds = AR.ds.map(n => (D.drawings || []).filter(d => d.圖號 === n)).flat(), f = arFloor(AR.n), use = ds.filter(d => { const fs = drFloors(d); return !f || !fs.length || fs.indexOf(f) >= 0; }), have = {}; AR.items.forEach(x => x.nos.forEach(n => { have[n] = 1; }));
+  const o = []; (D.contracts || []).slice().sort((a, b) => ctCmp(a.項次, b.項次)).forEach(c => { if (have[c.項次]) return; const g = qGroup([c.項次]); g.forEach(n => { have[n] = 1; }); if (use.some(d => list(d.圖上材料).length && drHit(Object.assign({}, d, { 類別: d.類別 === '門禁' ? '門禁' : '－' }), g) && !g.every(n => /門禁/.test(ctItem(n).合約名稱)))) o.push(g); }); return o; }
+function arKeep() { if ($('#arN')) AR.n = $('#arN').value.trim(); if ($('#arO')) AR.note = $('#arO').value; }
+function arDraw() {
+  const H = arHint(), other = nos => (D.areas || []).filter(a => a.區域 !== AR.n).reduce((t, a) => t + arPlan(a).reduce((x, p) => x + (nos.indexOf(p.no) >= 0 ? num(p.qty) : 0), 0), 0), seen = {}, gs = [];
+  AR.items.forEach(x => x.nos.forEach(n => { seen[n] = 1; })); (D.contracts || []).slice().sort((a, b) => ctCmp(a.項次, b.項次)).forEach(c => { if (seen[c.項次]) return; const g = qGroup([c.項次]); g.forEach(n => { seen[n] = 1; }); gs.push(g); }); AR.items.sort((a, b) => ctCmp(a.nos[0], b.nos[0]));
+  const old = $('#modal .dlg'), y = old ? old.scrollTop : 0;
+  openModal('<h2>' + (AR.isNew ? '新增區域' : esc(AR.n)) + '</h2>' + (AR.isNew ? '<label for="arN">區域名稱</label><input class="inp" id="arN" placeholder="例：185RO機房-1F" value="' + esc(AR.n) + '" onchange="arKeep();AR.ds=arAuto(AR.n).map(d=>d.圖號);arDraw()">' : '') +
+    '<h3 style="margin:12px 0 6px">圖號</h3><div class="row" style="gap:6px">' + (AR.ds.map((n, i) => '<span class="chip">' + esc(n) + '<span class="x" role="button" aria-label="移除 ' + esc(n) + '" onclick="arKeep();AR.own=true;AR.ds.splice(' + i + ',1);arDraw()">✕</span></span>').join('') || '<span class="small muted">沒有圖號</span>') + '</div>' +
+    '<select class="inp" style="margin-top:6px" aria-label="加入圖號" onchange="if(this.value){arKeep();AR.own=true;AR.ds.push(this.value);arDraw()}"><option value="">＋ 加入其他圖號…</option>' + uniq((D.drawings || []).map(d => d.圖號)).filter(n => AR.ds.indexOf(n) < 0).map(n => '<option value="' + esc(n) + '">' + esc(n + '　' + D.drawings.find(d => d.圖號 === n).名稱) + '</option>').join('') + '</select>' + (AR.own ? '<div class="small muted" style="margin-top:4px">已手動調整。<button class="btn sm" onclick="arKeep();AR.own=false;AR.ds=arAuto(AR.n).map(d=>d.圖號);arDraw()">改回自動帶出</button></div>' : '') +
+    '<h3 style="margin:14px 0 6px">要施作的合約項次</h3>' + (H.length ? '<div class="banner info" style="margin:0 0 8px"><div class="small">圖上有標示、還沒加入（只比對線材與管材，設備請自行選擇）</div><div class="row" style="gap:6px;margin-top:6px">' + H.map(g => '<button class="btn sm" onclick="arAdd(\'' + esc(g.join(',')) + '\')">＋ ' + esc(g.join('、') + ' ' + qName(g).split('，').slice(-2).join('，')) + '</button>').join('') + (H.length > 1 ? '<button class="btn sm pri" onclick="arHint().forEach(g=>AR.items.push({nos:g,no:g[0],qty:\'\'}));arKeep();arDraw()">全部加入</button>' : '') + '</div></div>' : '') +
+    (AR.items.length ? '<div class="tbl"><table><thead><tr><th class="num">項次</th><th>合約名稱</th><th class="num">預計數量（可不填）</th><th></th></tr></thead><tbody>' + AR.items.map((x, i) => { const c = x.nos.reduce((a, n) => a + num(ctItem(n).合約數量), 0), o = other(x.nos); return '<tr><td class="num"><b>' + esc(x.nos.join('、')) + '</b></td><td style="min-width:170px">' + esc(qName(x.nos)) + '<div class="small muted">' + (c ? '合約 ' + fmtN(c) + ' ' + esc(qUnit(x.nos)) : '') + (o ? '　其他區域已排 ' + fmtN(o) : '') + '</div></td><td class="num" style="white-space:nowrap"><input class="inp" type="number" min="0" step="any" inputmode="decimal" style="width:110px" aria-label="第 ' + esc(x.nos.join('、')) + ' 項預計數量" value="' + esc(x.qty) + '" oninput="AR.items[' + i + '].qty=this.value"> ' + esc(qUnit(x.nos)) + '</td><td><button class="btn sm" aria-label="移除第 ' + esc(x.nos.join('、')) + ' 項" onclick="arKeep();AR.items.splice(' + i + ',1);arDraw()">✕</button></td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="small muted">還沒有加入項次</div>') +
+    '<select class="inp" style="margin-top:6px" aria-label="加入合約項次" onchange="if(this.value)arAdd(this.value)"><option value="">＋ 加入合約項次…</option>' + gs.map(g => '<option value="' + g.join(',') + '">' + esc(g.join('、') + '　' + qName(g)) + '</option>').join('') + '</select>' +
+    '<label for="arO">備註</label><input class="inp" id="arO" value="' + esc(AR.note) + '"><div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="arB" onclick="arSave()">儲存</button></div>', true);
+  const d = $('#modal .dlg'); if (d) d.scrollTop = y;
+}
+function arAdd(k) { arKeep(); const g = k.split(','); AR.items.push({ nos: g, no: g[0], qty: '' }); arDraw(); }
+async function arSave() {
+  arKeep(); if (!AR.n) return toast('請填寫區域名稱', 'err');
+  const ov = AR.items.filter(x => { const c = x.nos.reduce((a, n) => a + num(ctItem(n).合約數量), 0), o = (D.areas || []).filter(a => a.區域 !== AR.n).reduce((t, a) => t + arPlan(a).reduce((s, p) => s + (x.nos.indexOf(p.no) >= 0 ? num(p.qty) : 0), 0), 0); return c > 0 && num(x.qty) > 0 && num(x.qty) + o > c + 0.01; });
+  if (ov.length && !window.confirm('第 ' + ov.map(x => x.nos.join('、')).join('；') + ' 項，各區域預計數量加起來超過合約數量，仍要儲存嗎？')) return;
+  const b = $('#arB'); b.disabled = true;
+  try { const d = await call('saveArea', { area: AR.n, isNew: AR.isNew, items: AR.items.map(x => ({ no: x.no, qty: x.qty })), drawings: AR.own ? AR.ds : [], note: AR.note }); UI.openAr.add(d.result.area); UI.arQ = ''; closeModal(); setData(d.__boot); toast('已儲存'); } catch (e) { if (e.message !== 'NEED_LOGIN') toast(e.message, 'err'); if ($('#arB')) $('#arB').disabled = false; }
+}
+async function arDel(n) { if (!(await ask('清除 ' + n + ' 的設定？', { msg: '只清除預計項次、圖號調整與備註；施工與查驗紀錄不受影響。', danger: true, ok: '清除' }))) return; try { await run('deleteArea', { area: n }); toast('已清除'); } catch (e) { } }
+
+/* ---------- 設計圖清單 ---------- */
+PAGES.drawing = function () {
+  const all = D.drawings || [], q = (UI.drQ || '').trim().toLowerCase(), a = UI.drA || '', c = UI.drC || '', sel = (k, v, t, xs) => '<select class="inp" style="width:auto;max-width:100%" aria-label="' + t + '" onchange="UI.' + k + '=this.value;render()"><option value="">全部' + t + '</option>' + xs.map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>';
+  const rs = all.filter(d => (!a || d.區域 === a) && (!c || d.類別 === c) && (!q || q.split(/\s+/).every(w => [d.圖號, d.名稱, d.區域, d.樓層, d.類別, d.圖上材料].join(' ').toLowerCase().indexOf(w) >= 0)));
+  return '<div class="card"><div class="row"><h2 style="margin:0">設計圖清單</h2><span class="sp"></span><label class="btn" style="margin:0;cursor:pointer">匯入新版清單<input type="file" accept=".xlsx" style="position:absolute;opacity:0;width:1px;height:1px" onchange="drPick(this)"></label></div><p class="small muted" style="margin:6px 0 10px">共 ' + uniq(all.map(d => d.圖號)).length + ' 張圖。設計圖改版後，匯入相同格式的「設計圖清單.xlsx」，會先列出差異再更新。</p>' +
+    '<div class="row" style="gap:6px">' + sel('drA', a, '區域', uniq(all.map(d => d.區域)).sort(plCmp)) + sel('drC', c, '類別', uniq(all.map(d => d.類別))) + '<input class="inp" style="flex:1;min-width:180px" placeholder="🔍 圖號、名稱、材料，可用空格分開多個字" value="' + esc(UI.drQ || '') + '" id="q_drQ" oninput="UI.drQ=this.value;rerenderKeep(this)"></div></div><div class="card">' + (rs.length ? drTable(rs) : '<div class="empty">沒有符合的設計圖</div>') + '</div>';
+};
+async function drPick(inp) {
+  const f = inp.files[0]; inp.value = ''; if (!f) return; let rows = [];
+  try {
+    for (const c of await xlReadSheets(f)) { const H = {}; Object.keys(c).forEach(k => { const m = k.match(/^([A-Z]+)1$/); if (m) H[String(c[k]).trim()] = m[1]; }); if (!H.圖號 || !H.區域) continue;
+      const mx = Math.max(...Object.keys(c).map(k => +k.replace(/\D/g, ''))), g = (r, ...n) => { const k = n.find(x => H[x]); return k ? String(c[H[k] + r] || '').replace(/\s*\n\s*/g, ' ').trim() : ''; };
+      for (let r = 2; r <= mx; r++) if (g(r, '圖號')) rows.push({ no: g(r, '圖號'), name: g(r, '設計圖名稱', '名稱'), area: g(r, '區域'), floor: g(r, '樓層'), cat: g(r, '類別'), key: g(r, '核對關鍵字', '圖上材料'), note: g(r, '備註') }); }
+  } catch (e) { return toast(e.message, 'err'); }
+  if (!rows.length) return toast('讀不到圖號，請確認第一列有「圖號」和「區域」欄位', 'err');
+  const base = x => x.replace(/-[A-Z]$/, ''), O = {}, N = {}; (D.drawings || []).forEach(d => { O[base(d.圖號)] = d.圖號; }); rows.forEach(r => { N[base(r.no)] = r.no; });
+  const add = Object.keys(N).filter(k => !O[k]).map(k => N[k]), del = Object.keys(O).filter(k => !N[k]).map(k => O[k]), rev = Object.keys(N).filter(k => O[k] && O[k] !== N[k]).map(k => O[k] + ' → ' + N[k]), ls = (t, a) => a.length ? '<p class="small"><b>' + t + ' ' + a.length + '</b><br>' + a.slice(0, 12).map(esc).join('<br>') + (a.length > 12 ? '<br>…' : '') + '</p>' : '';
+  if (!(await ask('用這份清單取代目前的設計圖清單？', { html: '<p class="muted">讀到 ' + Object.keys(N).length + ' 張圖，目前有 ' + Object.keys(O).length + ' 張。</p>' + (ls('版次更新', rev) + ls('新增', add) + ls('移除', del) || '<p class="small">圖號都相同，只更新內容。</p>'), ok: '取代' }))) return;
+  try { const d = await run('drawImport', { rows: rows }); toast('已更新設計圖清單'); } catch (e) { }
+}
+
 /* ########## 模組｜施工日報：每天每個施工單位一份、匯出 Excel ########## */
 /* ---------- 施工日報 ---------- */
 let DL = null;        // 編輯中的日報（切到別頁再回來仍在）
@@ -4400,6 +4536,7 @@ function qFold(r) {
     (r.階段 !== '退件' && i > 0 && i < F.length - 1 ? '<button class="btn bad sm" onclick="qStage(\'' + id + '\',\'退件\')">退件</button>' : '') +
     '<span class="sp"></span><select class="inp" aria-label="直接改為其他關卡" style="width:auto;padding:5px 30px 5px 8px;font-size:13.5px" onchange="if(this.value)qStage(\'' + id + '\',this.value)"><option value="">直接改為…</option>' + F.concat('退件').filter(x => x !== r.階段).map(x => '<option>' + esc(x) + '</option>').join('') + '</select></div>' +
     '<div class="row" style="gap:4px 16px"><span class="small muted">文件備妥</span>' + ds.map(d => '<label class="chk" style="margin:0;min-height:34px"><input type="checkbox"' + (got.indexOf(d) >= 0 ? ' checked' : '') + ' onchange="qDoc(\'' + id + '\',\'' + d + '\',this.checked)">' + d + '</label>').join('') + '</div>' +
+    ((ds) => ds.length ? '<div class="small" style="margin-top:8px;overflow-wrap:anywhere"><span class="muted">圖號</span>　' + ds.map(d => esc(d.類別 + ' ' + d.圖號)).join('、') + '</div>' : '')(D.drawings ? drInsp(r) : []) + dfInQ(r) +
     (g.length ? '<details' + (UI.qlLog === id ? ' open' : '') + ' ontoggle="if(this.open)UI.qlLog=\'' + id + '\'"><summary>歷程（' + g.length + '）</summary><table class="small" style="margin-top:6px"><tbody>' + g.map((x, j) => [x, j]).reverse().map(([x, j]) => '<tr><td style="white-space:nowrap"><input type="date" class="inp" aria-label="執行日期" style="width:auto;padding:3px 6px;font-size:13px" value="' + esc(String(x.時間 || '').slice(0, 10)) + '" max="' + today() + '" onchange="qDate(\'' + id + '\',' + j + ',this.value)">' + (x.日期修改 ? '<br><span class="muted">已改日期：' + esc(x.日期修改) + '</span>' : '') + '</td><td>' + (x.自 ? esc(x.自) + ' → ' : '') + stageChip(x.階段) + '</td><td>' + esc(x.更新者 || '') + '</td><td class="muted">' + esc(x.備註 || '') + '</td></tr>').join('') + '</tbody></table></details>' : '') +
     '<div class="row" style="margin-top:10px"><span class="small muted">' + esc([r.施工單位, r.備註].filter(Boolean).join('　')) + '</span><span class="sp"></span><button class="btn sm" onclick="qForm(\'' + id + '\')">編輯</button><button class="btn sm bad" onclick="qDel(\'' + id + '\')">刪除</button></div></div>';
   return h + '</div>';
@@ -4422,9 +4559,13 @@ async function qImportDo() {
   try { const d = await call('importInsp', { pick: pick }); closeModal(); setData(d.__boot); toast('已匯入 ' + d.result.count + ' 筆查驗'); } catch (e) { toast(e.message, 'err'); if ($('#qiB')) $('#qiB').disabled = false; }
 }
 async function qStage(id, to) {
+  if (to === '退件' && !verLt(D.version, '2026-12-29.19')) return dfReject(id);
   const r = qGet(id), dE = $('#qd_' + id), date = dE ? dE.value : today(); let note = '';
   if (date > today()) { toast('執行日期不能晚於今天', 'err'); return render(); }
   if (to === '退件') { note = await ask('退件原因', { input: true, ph: '例：缺監造簽名、現場需改善…', ok: '確定退件' }); if (note === null) return render(); if (!note.trim()) { toast('請填寫退件原因', 'err'); return render(); } }
+  const df = dfOf(id), dw = df.filter(x => x.狀態 === '待改善'), dc = df.filter(x => x.狀態 === '待複驗');
+  if (dw.length && (r.階段 === '退件' || to === '已完成')) { toast('還有 ' + dw.length + ' 筆缺失待改善（' + dw.map(x => x.編號).join('、') + '），請先到「缺失改善」回報改善', 'err'); return render(); }
+  if (to === '已完成' && dc.length && !(await ask('缺失一併結案', { msg: dc.map(x => x.編號).join('、') + ' 還在待複驗。查驗完成後會視為複驗合格，一併結案。', ok: '完成並結案' }))) return render();
   const miss = qDocs(r).filter(d => list(r.文件).indexOf(d) < 0);
   if (['紀錄送查', '已完成'].indexOf(to) >= 0 && miss.length && !(await ask('文件尚未備妥', { msg: '還缺：' + miss.join('、') + '。仍要進到「' + to + '」嗎？', ok: '仍要送出' }))) return render();
   try { const d = await call('setInspStage', { id: id, stage: to, from: r.階段, note: note, date: date }); setData(d.__boot); const w = qDateWarn(qGet(id)); toast(w ? '已更新；' + w : '已更新為「' + to + '」', w ? 'err' : ''); } catch (e) { toast(e.message, 'err'); render(); }
@@ -4466,6 +4607,101 @@ async function qSave(id) {
   } catch (e) { if (e.message !== 'NEED_LOGIN') toast(e.message, 'err'); if ($('#qfB')) $('#qfB').disabled = false; }
 }
 
+/* ########## 模組｜品質：缺失改善 ########## */
+/* 施工查驗退件時自動開立；也可以自己新增現場發現的缺失。待改善 → 待複驗 → 已結案，複驗不合格退回待改善。 */
+const DF_ST = ['待改善', '待複驗', '已結案'], DF_CHIP = { '待改善': 'bad', '待複驗': 'warn', '已結案': 'ok' }, DF_BY = ['自主檢查', '監造', '業主'];
+const dfOf = id => (D.defects || []).filter(x => x.查驗ID === id), dfGet = id => (D.defects || []).find(x => x.缺失ID === id);
+const dfOver = r => r.狀態 === '待改善' && r.改善期限 && r.改善期限 < today(), dfNm = r => { const n = list(r.項次); return n.length ? n.join('、') + '　' + qName(n) : ''; };
+const dfD = d => d ? d.slice(5).replace('-', '/') : '', dfOld = () => { if (!verLt(D.version, '2026-12-29.19')) return false; toast('後端 Code.gs 需要 2026-12-29.19 以上', 'err'); return true; };
+const dfChip = r => '<span class="chip ' + DF_CHIP[r.狀態] + '">' + r.狀態 + '</span>' + (dfOver(r) ? '<span class="chip bad">逾期</span>' : '');
+if (!UI.openDf) UI.openDf = new Set();
+/** 表單共用：照片選擇（最多 3 張，縮小後才上傳） */
+let DFP = [];
+const dfPhHtml = lab => '<label for="dfPh">' + lab + '（最多 3 張）</label><input type="file" id="dfPh" accept="image/*" multiple onchange="dfPick(this)"><div class="photos" id="dfPv"></div>';
+async function dfPick(inp) { for (const f of Array.from(inp.files)) { if (DFP.length >= 3) { toast('照片最多 3 張', 'err'); break; } try { DFP.push(await resizeImg(f, 1400, 0.78)); } catch (e) { toast('無法讀取圖片：' + f.name, 'err'); } } inp.value = ''; dfPv(); }
+function dfPv() { const b = $('#dfPv'); if (b) b.innerHTML = DFP.map((s, i) => '<span class="thumbw"><img class="thumb" src="' + s + '" alt="照片 ' + (i + 1) + '"><button class="btn sm" aria-label="移除照片 ' + (i + 1) + '" onclick="DFP.splice(' + i + ',1);dfPv()">✕</button></span>').join(''); }
+const dfB64 = () => DFP.map(x => x.split(',')[1]);
+const dfUnitIn = v => '<label for="dfU">改善單位</label><input class="inp" id="dfU" list="dfUl" value="' + esc(v || '') + '"><datalist id="dfUl">' + dlUnits().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>';
+const dfByIn = v => '<label for="dfBy">提出單位</label><select class="inp" id="dfBy">' + uniq(DF_BY.concat(v || '')).filter(Boolean).map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>';
+const dfFoot = (js, t) => '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="dfB" onclick="' + js + '">' + t + '</button></div>';
+/** 送出：避免重複按，失敗時保留表單 */
+async function dfSend(act, p, msg, after) { const b = $('#dfB'); if (b.disabled) return; b.disabled = true; try { const d = await call(act, p); closeModal(); DFP = []; if (after) after(d); setData(d.__boot); toast(msg); } catch (e) { if (e.message !== 'NEED_LOGIN') toast(e.message, 'err'); if ($('#dfB')) $('#dfB').disabled = false; } }
+
+PAGES.defect = function () {
+  const all = D.defects || [], st = UI.dfS || '', q = (UI.dfQ || '').toLowerCase();
+  const rs = all.filter(r => (st === 'over' ? dfOver(r) : st ? r.狀態 === st : r.狀態 !== '已結案') && (!q || [r.編號, r.施工地點, dfNm(r), r.缺失說明, r.改善單位].join(' ').toLowerCase().indexOf(q) >= 0))
+    .sort((a, b) => DF_ST.indexOf(a.狀態) - DF_ST.indexOf(b.狀態) || (a.改善期限 || '9').localeCompare(b.改善期限 || '9') || b.編號.localeCompare(a.編號));
+  const tile = (k, t, n) => '<div class="stat clickable' + (st === k ? ' on' : '') + '" role="button" tabindex="0" onkeydown="if(event.key===\'Enter\')this.click()" onclick="UI.dfS=UI.dfS===\'' + k + '\'?\'\':\'' + k + '\';render()"><b>' + n + '</b><span>' + t + '</span></div>';
+  return '<div class="card"><div class="row"><h2 style="margin:0">缺失改善</h2><span class="sp"></span><button class="btn" onclick="dfExport()">匯出 Excel</button><button class="btn pri" onclick="dfForm()">＋ 新增缺失</button></div>' +
+    '<p class="small muted" style="margin:6px 0 10px">施工查驗按「退件」會自動開立一筆；現場自己發現的也可以新增。</p><div class="stats">' + DF_ST.map(s => tile(s, s, all.filter(r => r.狀態 === s).length)).join('') + tile('over', '已逾期', all.filter(dfOver).length) + '</div>' +
+    '<input class="inp" placeholder="🔍 編號、施工地點、項次、缺失說明、改善單位" value="' + esc(UI.dfQ || '') + '" id="q_dfQ" oninput="UI.dfQ=this.value;rerenderKeep(this)"><div class="small muted" style="margin-top:6px">' + (st ? '再按一次取消篩選' : '已結案的不列出，按「已結案」可查看') + '</div></div>' +
+    (rs.map(dfFold).join('') || '<div class="card empty">' + (all.length ? '沒有符合的缺失' : '目前沒有缺失紀錄') + '</div>');
+};
+function dfFold(r) {
+  const id = r.缺失ID, open = UI.openDf.has(id), q = r.查驗ID ? qGet(r.查驗ID) : null, L = pj(r.歷程) || [], last = L[L.length - 1] || {}, back = r.狀態 === '待改善' && /^複驗不合格/.test(last.備註 || '');
+  let h = '<div class="fold' + (open ? ' open' : '') + '"><div class="hd" role="button" tabindex="0" onkeydown="if(event.key===\'Enter\')this.click()" onclick="toggleSet(UI.openDf,\'' + id + '\')"><span class="caret">▶</span><b>' + esc(r.編號) + '</b><span class="mname">' + esc(r.缺失說明) + '</span><span class="small muted">' + esc([r.施工地點, r.改善單位, r.改善期限 && r.狀態 === '待改善' ? '期限 ' + dfD(r.改善期限) : ''].filter(Boolean).join('　')) + '</span><span class="sp"></span>' + (back ? '<span class="chip bad">複驗不合格</span>' : '') + dfChip(r) + '</div>';
+  if (!open) return h + '</div>';
+  const row = (a, b) => b ? '<tr><td class="muted" style="white-space:nowrap;width:90px">' + a + '</td><td>' + b + '</td></tr>' : '', ph = (s, t) => { const a = list(String(s || '').replace(/,/g, '、')); return a.map((x, i) => '<button class="btn sm" onclick="dfView(\'' + esc(x) + '\',\'' + t + '\')">' + t + (a.length > 1 ? ' ' + (i + 1) : '') + '</button>').join(' '); };
+  h += '<div class="bd">' + (back ? '<div class="banner" style="background:var(--bad-weak);border-color:#f0c4bf;color:#7f1d1d;margin:0 0 8px">' + esc(last.備註) + '</div>' : '') + '<table class="small"><tbody>' + row('合約項次', esc(dfNm(r))) + row('缺失說明', esc(r.缺失說明)) + row('發現', esc(dfD(r.發現日期) + '　' + r.提出單位)) + row('改善期限', esc(r.改善期限)) + row('改善說明', r.改善說明 ? esc(r.改善說明 + '（' + dfD(r.改善日期) + '）') : '') + row('結案日期', esc(r.結案日期)) + row('照片', [ph(r.改善前照片, '改善前'), ph(r.改善後照片, '改善後')].filter(Boolean).join(' ')) + row('來源查驗', q ? esc(list(q.施工地點).join('、') + '　' + fmtN(q.數量) + ' ' + qUnit(list(q.項次))) + ' ' + stageChip(q.階段) + (can('quality') ? ' <button class="btn sm" onclick="dfToQ(\'' + esc(r.查驗ID) + '\')">查看查驗</button>' : '') : '') + '</tbody></table>' +
+    '<details><summary>歷程（' + L.length + '）</summary><table class="small" style="margin-top:6px"><tbody>' + L.slice().reverse().map(x => '<tr><td style="white-space:nowrap">' + esc(x.時間) + '</td><td>' + esc(x.狀態) + '</td><td>' + esc(x.更新者 || '') + '</td><td class="muted">' + esc(x.備註 || '') + '</td></tr>').join('') + '</tbody></table></details>' +
+    '<div class="row" style="margin-top:10px">' + (r.狀態 === '待改善' ? '<button class="btn pri sm" onclick="dfFix(\'' + id + '\')">回報改善完成</button>' : r.狀態 === '待複驗' ? '<button class="btn pri sm" onclick="dfCheck(\'' + id + '\',1)">複驗合格，結案</button><button class="btn bad sm" onclick="dfCheck(\'' + id + '\',0)">複驗不合格</button>' : '') + '<span class="sp"></span>' + (r.狀態 !== '已結案' ? '<button class="btn sm" onclick="dfForm(\'' + id + '\')">編輯</button>' : '') + '<button class="btn sm bad" onclick="dfDel(\'' + id + '\')">刪除</button></div></div>';
+  return h + '</div>';
+}
+function dfToQ(id) { const r = qGet(id); UI.qlT = ''; UI.qlQ = ''; UI.qlS = r && r.階段 === '已完成' ? '已完成' : ''; UI.openQ.add(id); go('quality'); }
+function dfGo(id) { const r = dfGet(id); UI.dfQ = ''; UI.dfS = r && r.狀態 === '已結案' ? '已結案' : ''; UI.openDf.add(id); go('defect'); }
+async function dfView(id, t) { toast('讀取照片中…'); try { const d = await call('defectPhoto', { id: id }); openModal('<h2>' + t + '照片</h2><div style="overflow:auto;max-height:74vh"><img src="data:image/jpeg;base64,' + d.data + '" alt="' + t + '照片" style="width:100%"></div><div class="row end" style="margin-top:10px"><button class="btn" onclick="closeModal()">關閉</button></div>', true); } catch (e) { toast(e.message, 'err'); } }
+
+/** 新增或編輯；insp＝由哪一筆查驗新增 */
+function dfForm(id, insp) {
+  if (dfOld()) return; const r = id ? dfGet(id) : null, q = insp ? qGet(insp) : null, nos = r ? list(r.項次) : q ? list(q.項次) : [], key = nos.length ? qGroup(nos).join(',') : '', seen = {}, gs = []; DFP = [];
+  (D.contracts || []).slice().sort((a, b) => ctCmp(a.項次, b.項次)).forEach(c => { if (seen[c.項次]) return; const g = qGroup([c.項次]); g.forEach(n => { seen[n] = 1; }); gs.push(g); });
+  openModal('<h2>' + (r ? '編輯 ' + esc(r.編號) : '新增缺失') + '</h2><label for="dfDe">缺失說明</label><textarea class="inp" id="dfDe" rows="2" placeholder="例：第 3 段管線固定間距超過規定">' + esc(r ? r.缺失說明 : '') + '</textarea>' +
+    '<label for="dfP">施工地點</label><input class="inp" id="dfP" list="dfPl" value="' + esc(r ? r.施工地點 : q ? q.施工地點 : '') + '"><datalist id="dfPl">' + usePlaces().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
+    '<label for="dfN">合約項次（可不選）</label><select class="inp" id="dfN"><option value="">— 不指定 —</option>' + gs.map(g => '<option value="' + g.join(',') + '"' + (g.join(',') === key ? ' selected' : '') + '>' + esc(g.join('、') + '　' + qName(g)) + '</option>').join('') + '</select>' +
+    '<div class="grid2"><div>' + dfByIn(r ? r.提出單位 : '') + '</div><div>' + dfUnitIn(r ? r.改善單位 : q ? q.施工單位 : '') + '</div></div><div class="grid2"><div><label for="dfDt">發現日期</label><input type="date" class="inp" id="dfDt" value="' + esc(r ? r.發現日期 : today()) + '" max="' + today() + '"></div><div><label for="dfDu">改善期限（可不填）</label><input type="date" class="inp" id="dfDu" value="' + esc(r ? r.改善期限 : '') + '"></div></div>' +
+    (r ? '' : dfPhHtml('改善前照片')) + dfFoot('dfSave(\'' + (id || '') + '\',\'' + (insp || '') + '\')', '儲存'));
+}
+function dfSave(id, insp) {
+  const p = { id: id, insp: insp, desc: $('#dfDe').value.trim(), place: $('#dfP').value.trim(), nos: $('#dfN').value.split(',').filter(Boolean), by: $('#dfBy').value, unit: $('#dfU').value, date: $('#dfDt').value, due: $('#dfDu').value, photos: dfB64() };
+  if (!p.desc) return toast('請填寫缺失說明', 'err'); if (!p.place) return toast('請填寫施工地點', 'err');
+  return dfSend('saveDefect', p, '已儲存', d => { UI.openDf.add(d.result.id); });
+}
+function dfFix(id) {
+  if (dfOld()) return; const r = dfGet(id); DFP = [];
+  openModal('<h2>回報改善　' + esc(r.編號) + '</h2><p class="muted">' + esc(r.缺失說明) + '</p><label for="dfNo">改善說明</label><textarea class="inp" id="dfNo" rows="2" placeholder="例：已補固定夾，間距調整完成">' + esc(r.改善說明 || '') + '</textarea><label for="dfDt">改善日期</label><input type="date" class="inp" id="dfDt" value="' + today() + '" min="' + esc(r.發現日期) + '" max="' + today() + '">' + dfPhHtml('改善後照片') + (r.改善後照片 ? '<div class="small muted">選了新照片，會取代上一次的改善後照片。</div>' : '') + dfFoot('dfFixDo(\'' + id + '\')', '送出，等待複驗'));
+}
+function dfFixDo(id) {
+  const note = $('#dfNo').value.trim(); if (!note) return toast('請填寫改善說明', 'err');
+  if (!DFP.length && !dfGet(id).改善後照片 && !window.confirm('還沒有放改善後照片，仍要送出嗎？')) return;
+  return dfSend('fixDefect', { id: id, note: note, date: $('#dfDt').value, photos: dfB64() }, '已回報改善，等待複驗');
+}
+function dfCheck(id, ok) {
+  if (dfOld()) return; const r = dfGet(id);
+  openModal('<h2>' + (ok ? '複驗合格，結案' : '複驗不合格') + '　' + esc(r.編號) + '</h2><p class="muted">' + esc(r.缺失說明) + '</p><label for="dfNo">' + (ok ? '備註（可不填）' : '不合格原因') + '</label><input class="inp" id="dfNo"><label for="dfDt">複驗日期</label><input type="date" class="inp" id="dfDt" value="' + today() + '" min="' + esc(r.改善日期) + '" max="' + today() + '">' + dfFoot('dfCheckDo(\'' + id + '\',' + (ok ? 1 : 0) + ')', ok ? '結案' : '退回改善'));
+}
+function dfCheckDo(id, ok) { const n = $('#dfNo').value.trim(); if (!ok && !n) return toast('請填寫不合格原因', 'err'); return dfSend('checkDefect', { id: id, pass: !!ok, note: n, date: $('#dfDt').value }, ok ? '已結案' : '已退回待改善'); }
+async function dfDel(id) { if (!(await ask('刪除 ' + dfGet(id).編號 + '？', { msg: '改善歷程和照片會一併刪除。', danger: true, ok: '刪除' }))) return; try { await run('deleteDefect', { id: id }); toast('已刪除'); } catch (e) { } }
+
+/** 施工查驗退件：一次填好原因與缺失資料 */
+function dfReject(id) {
+  const r = qGet(id), dE = $('#qd_' + id); DFP = [];
+  openModal('<h2>退件並開立缺失</h2><p class="muted">' + esc(r.施工地點 + '　' + qName(list(r.項次))) + '</p><label for="dfDe">退件原因（缺失說明）</label><textarea class="inp" id="dfDe" rows="2" placeholder="例：缺監造簽名、固定間距超過規定"></textarea><div class="grid2"><div>' + dfByIn(r.階段 === '品管查驗' ? '自主檢查' : '監造') + '</div><div>' + dfUnitIn(r.施工單位) + '</div></div>' +
+    '<div class="grid2"><div><label for="dfDt">退件日期</label><input type="date" class="inp" id="dfDt" value="' + esc(dE && dE.value || today()) + '" max="' + today() + '"></div><div><label for="dfDu">改善期限（可不填）</label><input type="date" class="inp" id="dfDu"></div></div>' + dfPhHtml('改善前照片') + dfFoot('dfRejectDo(\'' + id + '\')', '確定退件'));
+}
+function dfRejectDo(id) {
+  const note = $('#dfDe').value.trim(), date = $('#dfDt').value; if (!note) return toast('請填寫退件原因', 'err');
+  return dfSend('setInspStage', { id: id, stage: '退件', from: qGet(id).階段, note: note, date: date, defect: { by: $('#dfBy').value, unit: $('#dfU').value, due: $('#dfDu').value, photos: dfB64() } }, '已退件，並開立缺失');
+}
+/** 查驗明細內的缺失清單 */
+function dfInQ(r) {
+  const a = dfOf(r.查驗ID), ok = can('defect'); if (!D.defects) return '';
+  return '<div class="row" style="gap:6px 10px;margin-top:8px"><span class="small muted">缺失</span>' + a.map(x => '<span class="small"><b>' + esc(x.編號) + '</b> ' + esc(x.缺失說明) + ' ' + dfChip(x) + (ok ? ' <button class="btn sm" onclick="dfGo(\'' + esc(x.缺失ID) + '\')">查看</button>' : '') + '</span>').join('') + (a.length ? '' : '<span class="small muted">沒有</span>') + (ok ? '<button class="btn sm" onclick="dfForm(null,\'' + esc(r.查驗ID) + '\')">＋ 新增缺失</button>' : '') + '</div>';
+}
+function dfExport() {
+  const a = (D.defects || []).slice().sort((x, y) => x.編號.localeCompare(y.編號)); if (!a.length) return toast('沒有可匯出的缺失', 'err');
+  dlDownload([{ name: '缺失改善追蹤', sheet: xlTable('查驗缺失改善追蹤表　' + today(), ['編號', '發現日期', '施工地點', '項次', '缺失說明', '提出單位', '改善單位', '改善期限', '改善說明', '改善日期', '結案日期', '狀態'], [10, 12, 20, 9, 36, 10, 12, 12, 36, 12, 12, 9], [{ t: '共 ' + a.length + ' 筆，未結案 ' + a.filter(r => r.狀態 !== '已結案').length + ' 筆', rows: a.map(r => [r.編號, r.發現日期, r.施工地點, r.項次, r.缺失說明, r.提出單位, r.改善單位, r.改善期限, r.改善說明, r.改善日期, r.結案日期, r.狀態]), s: [2, 2, 'NM', 2, 'NM', 2, 2, 2, 'NM', 2, 2, 2] }]) }], '缺失改善追蹤表_' + today());
+}
+
 /* ########## 模組｜合約：合約項次、核對合約表 ########## */
 /* ---------- 合約項次 ---------- */
 const ctNosOf = text => { const t = String(text || '').trim(), out = [], m = t.match(/^(\d+(?:\/\d+)*)\./); let rest = t; if (m) { m[1].split('/').forEach(x => out.push(Number(x))); rest = t.slice(m[0].length); } const re = /\/(\d+)\./g; let k; while ((k = re.exec(rest))) out.push(Number(k[1])); return uniq(out); };
@@ -4488,27 +4724,43 @@ const matNos = m => (m && ctIndex().nos[m.物料ID]) || [];
 /** 不靠材料登記的項次：沒有對應物料、也不是以重量計 → 數量由施工日報登錄 */
 const ctManual = r => !(ctLinks()[r.項次] || []).length && !r.對應大項目;
 const ctName = r => { const t = String(r.合約名稱 || ''), a = t.split(' / '); return a.length === 2 && /[\u4e00-\u9fff]/.test(a[1]) ? a[1] : t; };   // 中英並列的名稱只取中文
+const ctCanAp = r => r.計價類型 !== '僅工資' && !!((ctLinks()[r.項次] || []).length || r.對應大項目);   // 需要材料送審的項次
+const CT_PICK = new Set();
+/** 勾選：同一種材料的項次會一起核准，所以一起勾 */
+function ctPick(no, on) { qGroup([no]).forEach(n => { on ? CT_PICK.add(n) : CT_PICK.delete(n); }); render(); }
+function ctPickAll(nos, on) { nos.forEach(x => qGroup([x]).forEach(n => { on ? CT_PICK.add(n) : CT_PICK.delete(n); })); render(); }
+async function ctBatchAp(on) {
+  if (verLt(D.version, '2026-12-29.20')) return toast('後端 Code.gs 需要 2026-12-29.20 以上', 'err');
+  const nos = Array.from(CT_PICK).filter(n => ctItem(n) && !!ctItem(n).送審核准 !== on).sort(ctCmp); if (!nos.length) return toast(on ? '勾選的項次都已經核准' : '勾選的項次都在審核中', 'err');
+  let date = today(); window.__apD = v => { date = v; };
+  if (!(await ask(on ? '批次核准 ' + nos.length + ' 個項次？' : '把 ' + nos.length + ' 個項次改回審核中？', { html: '<div style="max-height:40vh;overflow:auto" class="small">' + nos.map(n => '<div><b>' + esc(n) + '</b>　' + esc(ctName(ctItem(n)).replace(/^產品，/, '')) + '</div>').join('') + '</div>' + (on ? '<label for="apD">核准日期</label><input type="date" class="inp" id="apD" value="' + today() + '" max="' + today() + '" onchange="__apD(this.value)">' : '') + '<p class="small muted">' + (on ? '核准後材料可以全請，之前保留的兩成可以補請。' : '之後的申請會打八折。已經請款的紀錄不變。') + '</p>', ok: on ? '核准' : '改回審核中' }))) return;
+  if (on && !date) return toast('請填核准日期', 'err');
+  try { await run('ctApprove', { nos: nos, on: on, date: date }); nos.forEach(n => { delete BA.v['m|' + n]; }); CT_PICK.clear(); render(); toast(on ? '已核准 ' + nos.length + ' 個項次' : '已改回審核中'); } catch (e) { }
+}
 PAGES.contract = function () {
   const rows = (D.contracts || []).slice().sort((a, b) => ctCmp(a.項次, b.項次)), L = ctLinks();
   const f = UI.ctF || '', q = (UI.ctQ || '').toLowerCase();
-  const pass = r => (!f || (f === '未對應物料' ? !(L[r.項次] || []).length && !r.對應大項目 : f === '待確認' ? r.狀態 === '待確認' : r.計價類型 === f)) && (!q || (r.項次 + ' ' + r.合約名稱 + ' ' + r.備註).toLowerCase().indexOf(q) >= 0);
+  const pass = r => (!f || (f === '未對應物料' ? !(L[r.項次] || []).length && !r.對應大項目 : f === '待確認' ? r.狀態 === '待確認' : f === '審核中' ? ctCanAp(r) && !r.送審核准 : f === '已核准' ? ctCanAp(r) && !!r.送審核准 : r.計價類型 === f)) && (!q || (r.項次 + ' ' + r.合約名稱 + ' ' + r.備註).toLowerCase().indexOf(q) >= 0);
   const cnt = { all: rows.length, w: rows.filter(r => r.計價類型 === '僅工資').length, p: rows.filter(r => r.狀態 === '待確認').length, u: rows.filter(r => !(L[r.項次] || []).length && !r.對應大項目).length };
+  Array.from(CT_PICK).forEach(n => { if (!ctItem(n) || !ctCanAp(ctItem(n))) CT_PICK.delete(n); });
+  const may = can('billing') || can('material'), vis = rows.filter(pass).filter(ctCanAp).map(r => r.項次), allOn = vis.length && vis.every(n => CT_PICK.has(n)), nA = rows.filter(ctCanAp);
   const body = rows.filter(pass).map(r => {
     const ms = L[r.項次] || [], pend = ms.reduce((s, m) => s + ctWoPend(m), 0);
-    return '<tr><td class="num"><b>' + esc(r.項次) + '</b></td><td>' + esc(r.合約名稱) + (r.備註 ? '<div class="small muted">' + esc(r.備註) + '</div>' : '') + '</td><td>' + esc(r.單位) + '</td>' +
+    return '<tr>' + (may ? '<td>' + (ctCanAp(r) ? '<input type="checkbox" style="width:20px;height:20px" aria-label="勾選第 ' + esc(r.項次) + ' 項"' + (CT_PICK.has(r.項次) ? ' checked' : '') + ' onchange="ctPick(\'' + esc(r.項次) + '\',this.checked)">' : '') + '</td>' : '') + '<td class="num"><b>' + esc(r.項次) + '</b></td><td style="min-width:200px">' + esc(r.合約名稱) + (r.備註 ? '<div class="small muted">' + esc(r.備註) + '</div>' : '') + '</td><td>' + esc(r.單位) + '</td>' +
       '<td class="num">' + (r.合約數量 === '' ? '<span class="muted">—</span>' : '<b>' + fmtN(r.合約數量) + '</b>') + '</td>' +
-      '<td><span class="chip ' + (r.計價類型 === '僅工資' ? 'warn' : '') + '">' + esc(r.計價類型) + '</span>' + (r.狀態 !== '正式' ? ' <span class="chip bad">' + esc(r.狀態) + '</span>' : '') + (r.計價類型 === '僅工資' || !(ms.length || r.對應大項目) ? '' : '<div style="margin-top:4px;white-space:nowrap"><span class="chip ' + (r.送審核准 ? 'ok">送審已核准' : 'warn">送審審核中') + '</span> <button class="btn sm" onclick="baApprove(\'' + esc(qGroup([r.項次]).join(',')) + '\',' + !r.送審核准 + ')">' + (r.送審核准 ? '改回' : '核准') + '</button></div>') + '</td>' +
-      '<td class="small">' + (r.對應大項目 ? '<span class="chip pri">重量：' + esc(r.對應大項目) + '</span> ' : '') + (ms.length ? ms.map(m => '<span class="chip">' + esc(label(m)) + '</span>').join(' ') : (r.對應大項目 ? '' : '<span class="muted">尚未對應物料</span>')) + (r.日報單位 ? '<div class="muted">只列在' + esc(r.日報單位) + '的日報</div>' : '') +
+      '<td><span class="chip ' + (r.計價類型 === '僅工資' ? 'warn' : '') + '">' + esc(r.計價類型) + '</span>' + (r.狀態 !== '正式' ? ' <span class="chip bad">' + esc(r.狀態) + '</span>' : '') + (r.計價類型 === '僅工資' || !(ms.length || r.對應大項目) ? '' : '<div style="margin-top:4px;white-space:nowrap"><span class="chip ' + (r.送審核准 ? 'ok" title="核准日期 ' + esc(r.送審核准) + '">送審已核准' : 'warn">送審審核中') + '</span> <button class="btn sm" onclick="baApprove(\'' + esc(qGroup([r.項次]).join(',')) + '\',' + !r.送審核准 + ')">' + (r.送審核准 ? '改回' : '核准') + '</button></div>') + '</td>' +
+      '<td class="small ctm">' + (r.對應大項目 ? '<span class="chip pri">重量：' + esc(r.對應大項目) + '</span> ' : '') + (ms.length ? ms.map(m => '<span class="chip">' + esc(label(m)) + '</span>').join(' ') : (r.對應大項目 ? '' : '<span class="muted">尚未對應物料</span>')) + (r.日報單位 ? '<div class="muted">只列在' + esc(r.日報單位) + '的日報</div>' : '') +
       (ms.length > 1 ? '<div class="muted">同一項次由 ' + ms.length + ' 項物料共用</div>' : '') + (pend > 0 ? '<div class="muted">另有工聯單追加 ' + fmtN(pend) + '</div>' : '') + '</td>' +
       '<td style="white-space:nowrap"><button class="btn sm" onclick="ctEdit(\'' + esc(r.項次) + '\')">編輯</button></td></tr>';
   }).join('');
   const chip = (k, t) => '<button class="btn sm' + (f === k ? ' pri' : '') + '" onclick="UI.ctF=\'' + k + '\';render()">' + t + '</button>';
   return '<div class="card"><div class="row"><h2 style="margin:0">合約項次</h2><span class="sp"></span>' + (isAdmin() && !rows.length ? '<button class="btn" onclick="ctOpenImport()">核對合約表</button>' : '') + (can('material') && rows.some(r => r.計價類型 !== '僅工資' && !(L[r.項次] || []).length && !r.對應大項目) ? '<button class="btn" onclick="cmOpen()">批次建立物料</button>' : '') + '<button class="btn pri" onclick="ctEdit(\'\')">＋ 新增項次</button></div>' +
     '<p class="small muted" style="margin:6px 0">合約變更時，名稱只要有一點不同就視為新增項次。同一種材料對應多個項次時，施工進度與請款會合併計算。送審審核中的項次，材料請款打八折；核准後全請並可補請。</p>' +
-    '<div class="row" style="gap:6px;flex-wrap:wrap">' + chip('', '全部 ' + cnt.all) + chip('僅工資', '僅工資 ' + cnt.w) + chip('待確認', '待確認 ' + cnt.p) + chip('未對應物料', '未對應物料 ' + cnt.u) +
+    '<div class="row" style="gap:6px;flex-wrap:wrap">' + chip('', '全部 ' + cnt.all) + chip('僅工資', '僅工資 ' + cnt.w) + chip('審核中', '送審審核中 ' + nA.filter(r => !r.送審核准).length) + chip('已核准', '已核准 ' + nA.filter(r => r.送審核准).length) + chip('待確認', '待確認 ' + cnt.p) + chip('未對應物料', '未對應物料 ' + cnt.u) +
     '<input class="inp" style="flex:1;min-width:160px" placeholder="🔍 項次或名稱" value="' + esc(UI.ctQ || '') + '" id="q_ctQ" oninput="UI.ctQ=this.value;rerenderKeep(this)"></div>' +
-    '<div class="tbl" style="margin-top:10px"><table><thead><tr><th class="num">項次</th><th>合約名稱</th><th>單位</th><th class="num">合約數量</th><th>計價</th><th>對應物料</th><th></th></tr></thead><tbody>' +
-    (body || '<tr><td colspan="7" class="empty">' + (rows.length ? '沒有符合的項次' : '尚未建立合約項次。管理員可按「核對合約表」匯入。') + '</td></tr>') + '</tbody></table></div></div>';
+    (CT_PICK.size ? '<div class="banner info row ctbar" style="margin:10px 0 0;position:sticky;top:0;z-index:5"><b>已勾選 ' + CT_PICK.size + ' 個項次</b><span class="sp"></span><button class="btn pri sm" onclick="ctBatchAp(true)">批次核准</button><button class="btn sm" onclick="ctBatchAp(false)">改回審核中</button><button class="btn sm" onclick="CT_PICK.clear();render()">取消勾選</button></div>' : may ? '<p class="small muted" style="margin:10px 0 0">要批次核准，請勾選左邊的項次。共用同一種材料的項次會一起勾選。</p>' : '') +
+    '<div class="tbl" style="margin-top:10px"><table><thead><tr>' + (may ? '<th>' + (vis.length ? '<input type="checkbox" style="width:20px;height:20px" aria-label="全選目前列出的項次"' + (allOn ? ' checked' : '') + ' onchange="ctPickAll(' + esc(JSON.stringify(vis)) + ',this.checked)">' : '') + '</th>' : '') + '<th class="num">項次</th><th>合約名稱</th><th>單位</th><th class="num">合約數量</th><th>計價</th><th>對應物料</th><th></th></tr></thead><tbody>' +
+    (body || '<tr><td colspan="8" class="empty">' + (rows.length ? '沒有符合的項次' : '尚未建立合約項次。管理員可按「核對合約表」匯入。') + '</td></tr>') + '</tbody></table></div></div>';
 };
 function ctEdit(no) {
   const r = (D.contracts || []).find(x => x.項次 === String(no)) || {};
