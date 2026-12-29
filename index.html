@@ -235,6 +235,8 @@ tr.sub td{background:#fbfcfd}
 .basum{margin-top:12px;border-top:2px solid var(--ink);padding-top:8px}.basum>div{display:flex;justify-content:space-between;gap:12px;padding:4px 0}.basum b{font-size:18px}
 
 .ctm .chip{white-space:normal;overflow-wrap:anywhere}
+.phcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}.phc{display:flex;gap:10px;border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}.phc>img{width:92px;height:122px;object-fit:cover;border-radius:6px;cursor:zoom-in;flex:none}.phc>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}.phc .inp{padding:6px 8px;font-size:14px;min-height:0}
+.onm{display:none}@media(max-width:700px){.onm{display:block}}
 </style>
 </head>
 <body>
@@ -280,7 +282,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-29.20';   // 前端版本
+const APP_VER = '2026-12-29.21';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -4137,6 +4139,7 @@ function dlStatHtml(mo, f) {
 PAGES.daily = function () {
   if (PH) return phHtml();
   if (DL) return dlEditHtml();
+  if (PHQ) return phqHtml();
   const mo = UI.dlM || (UI.dlM = today().slice(0, 7)), f = UI.dlU || '', st = UI.dlT === 'stat', auto = dlAuto(), rs = dlMonth(mo, f).reverse(), no = auto.filter(r => r.date.slice(0, 7) === mo && !r.unit);
   const mos = uniq([today().slice(0, 7), mo].concat(auto.map(r => r.date.slice(0, 7)), (D.dailies || []).map(r => r.日期.slice(0, 7)))).filter(x => /^\d{4}-\d{2}$/.test(x)).sort().reverse();
   return '<div class="card"><div class="row"><h2 style="margin:0">施工日報</h2><span class="sp"></span>' + (st ? '<button class="btn" onclick="dlExportStat()">匯出統計表 Excel</button>' : '<button class="btn" onclick="dlExportMonth()">匯出整月日報 Excel</button>') + (D.me ? '<button class="btn" onclick="phOpen()">上傳照片匯入</button>' : '') + '<button class="btn pri" onclick="dlOpen(\'\',\'\')">＋ 新增日報</button></div>' +
@@ -4211,7 +4214,7 @@ function dlLinesHtml() {
 }
 async function dlBack() {
   if (DL.dirty && !(await ask('放棄還沒儲存的內容？', { danger: true, ok: '放棄' }))) return;
-  DL = null; render(); window.scrollTo(0, 0);
+  DL = null; if (PHQ) PHQ.cur = null; render(); window.scrollTo(0, 0);
 }
 async function dlSave() {
   const ls = DL.lines.filter(l => l.no || num(l.qty) > 0 || l.place || l.note);
@@ -4223,12 +4226,12 @@ async function dlSave() {
     const x = DL;
     while (x.pend.length) { const u = await call('dailyPhotoUp', { data: x.pend[0].split(',')[1] }); x.photos.push(u.id); x.pend.shift(); }
     const d = await call('saveDaily', { photos: x.photos, id: x.id, rev: x.rev, date: x.date, unit: x.unit, weather: x.weather, count: x.count, workers: x.workers, content: x.content, note: x.note, pick: x.pick, lines: ls });
-    DL = null; UI.dlM = x.date.slice(0, 7); setData(d.__boot); toast('已儲存 ' + x.date + ' ' + x.unit + ' 日報');
+    DL = null; UI.dlM = x.date.slice(0, 7); phqDone(x.date, x.unit); setData(d.__boot); window.scrollTo(0, 0); const left = PHQ ? phqGroups().length : 0; toast('已儲存 ' + x.date + ' ' + x.unit + ' 日報' + (left ? '，還有 ' + left + ' 份要核對' : ''));
   } catch (e) { if (e.message !== 'NEED_LOGIN') toast(e.message, 'err'); const c = $('#dlSaveB'); if (c) c.disabled = false; }
 }
 async function dlDel() {
   if (!(await ask('刪除這份日報？', { msg: '日報內手填的項次數量會一併刪除；領料與施工地點登記不受影響。', danger: true, ok: '刪除' }))) return;
-  const id = DL.id; try { const d = await call('deleteDaily', { id: id }); DL = null; setData(d.__boot); toast('已刪除'); } catch (e) { toast(e.message, 'err'); }
+  const id = DL.id; try { const d = await call('deleteDaily', { id: id }); DL = null; if (PHQ) PHQ.cur = null; setData(d.__boot); toast('已刪除'); } catch (e) { toast(e.message, 'err'); }
 }
 /* --- 匯出：沿用辦公室的日報表版面；有數量用「日報表」，沒有數量用「無數量」 --- */
 const DL_NS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
@@ -4343,34 +4346,80 @@ function phConv(r) {
   else r.cv = '照片的單位是「' + r.unit + '」，系統用「' + phU(r) + '」，請確認數量';
   return r;
 }
-function phOpen() { PH = { step: 'pick', imgs: [], date: today(), unit: dlUnitOf(D.me && D.me.顯示名稱) || UI.dlU || dlUnits()[0] || '', weather: '', count: '', workers: [], odd: [], content: '', rows: [] }; render(); window.scrollTo(0, 0); }
-async function phBack() { if ((PH.imgs.length || PH.rows.length) && !(await ask('放棄這次照片匯入？', { danger: true, ok: '放棄' }))) return; PH = null; render(); }
+/* --- 批次：一次選多天的照片，依「日期＋施工單位」分成一份一份，逐份核對後存成日報 --- */
+/* PHQ.ph 每張 {id, img 原圖, th 縮圖, date, unit, res 讀到的內容, err, guess 日期沿用前一張, done 已存日報}；PHQ.cur＝正在處理的那一份 */
+let PHQ = null; const PHQ_MAX = 40, PH_DAY = 20;
+function phOpen() { PH = null; PHQ = { ph: [], n: 0, busy: '', cur: null, keep: {}, sig: {} }; render(); window.scrollTo(0, 0); }
+async function phqClose() { if (PHQ.ph.some(x => !x.done) && !(await ask('放棄還沒存成日報的照片？', { msg: '已經儲存的日報不受影響。', danger: true, ok: '放棄' }))) return; if (PHQ) PHQ.stop = true; PHQ = null; render(); window.scrollTo(0, 0); }
+async function phBack() { const c = PHQ && PHQ.cur; if (c) PHQ.keep[c.map(x => x.id).join()] = PH; PH = null; if (PHQ) PHQ.cur = null; render(); window.scrollTo(0, 0); }
 async function phPick(inp) {
-  for (const f of Array.from(inp.files).slice(0, 8 - PH.imgs.length)) { try { PH.imgs.push(await resizeImg(f, 2200, 0.85)); } catch (e) { toast('無法讀取圖片：' + f.name, 'err'); } }
-  render();
+  const Q = PHQ, fs = Array.from(inp.files); inp.value = ''; Q.busy = 'load'; let dup = 0, over = 0; render();
+  for (const f of fs) { const sg = f.name + '|' + f.size + '|' + f.lastModified; if (Q.sig[sg]) { dup++; continue; } if (Q.ph.filter(x => !x.done).length >= PHQ_MAX) { over++; continue; }
+    try { const img = await resizeImg(f, 2200, 0.85), th = await resizeImg(f, 320, 0.7); Q.sig[sg] = 1; Q.ph.push({ id: ++Q.n, sg: sg, img: img, th: th, date: '', unit: '', res: null, err: '', done: false }); } catch (e) { toast('無法讀取圖片：' + f.name, 'err'); } }
+  Q.busy = ''; if (PHQ !== Q) return; render(); if (dup || over) toast([dup ? dup + ' 張已經選過' : '', over ? '一次最多 ' + PHQ_MAX + ' 張，有 ' + over + ' 張沒加入' : ''].filter(Boolean).join('；'), over ? 'err' : '');
+}
+/** 一張一張讀；額度用完就停下，已讀到的保留，之後可以繼續 */
+async function phRead() {
+  const Q = PHQ; if (Q.busy) return; Q.busy = 'read'; const wait = Q.ph.filter(x => !x.res && !x.done); Q.tot = wait.length; Q.now = 0; let stop = '';
+  for (const x of wait) {
+    if (Q.stop || PHQ !== Q) return; if (Q.ph.indexOf(x) < 0) continue; Q.now++; x.err = ''; phqTick();
+    for (let k = 0; k < 2; k++) {
+      try { const d = await call('aiReadDaily', { images: [x.img.split(',')[1]], places: usePlaces() }); x.res = d; if (!x.date) x.date = d.date; if (!x.unit) x.unit = d.unit; x.err = ''; break; }
+      catch (e) { x.err = e.message; if (e.message === 'NEED_LOGIN' || /額度|金鑰|授權/.test(e.message)) { stop = e.message; break; } if (!/忙碌|連不到/.test(e.message)) break; await new Promise(r => setTimeout(r, 3000)); }
+    }
+    if (stop) { x.err = ''; break; }
+  }
+  Q.busy = ''; if (Q.stop || PHQ !== Q) return;
+  Q.ph.forEach((x, i) => { const p = Q.ph[i - 1]; if (x.done || !x.res || x.date || !p || !p.date || p.done) return; const g = (x.res.pages || [])[0]; if (g > 1 && (!x.unit || !p.unit || x.unit === p.unit)) { x.date = p.date; x.unit = x.unit || p.unit; x.guess = true; } });   // 第 2 頁以後沒寫日期：先沿用前一張
+  if (stop && stop !== 'NEED_LOGIN') toast(stop + '。已讀到的會保留，稍後可以繼續讀取', 'err');
+  const g = phqGroups(); if (!stop && PAGE === 'daily' && !DL && g.length === 1 && !Q.ph.some(x => x.done || !x.date || !x.unit || x.err || x.guess)) return phqGo(g[0].key); if (PAGE === 'daily') render();
+}
+function phqTick() { const e = $('#phqP'); if (e) e.textContent = '讀取中 ' + PHQ.now + '／' + PHQ.tot + ' 張，請不要關閉網頁…'; else if (PAGE === 'daily' && !DL && !PH) render(); }
+function phqGroups() { const o = {}; PHQ.ph.forEach(x => { if (x.done || !x.date || !x.unit) return; const k = x.date + '|' + x.unit; (o[k] = o[k] || { key: k, date: x.date, unit: x.unit, ph: [] }).ph.push(x); }); return Object.keys(o).sort().map(k => o[k]); }
+/** 一份日報的核對資料：同一天多張照片合併 */
+function phBuild(g) {
+  const kp = PHQ.keep[g.ph.map(x => x.id).join()]; if (kp && kp.date === g.date && kp.unit === g.unit) return kp;
+  const rs = g.ph.map(x => x.res).filter(Boolean), P = { step: 'check', mode: rs.length ? 'ai' : 'man', imgs: g.ph.map(x => x.img), date: g.date, unit: g.unit, weather: (rs.find(r => r.weather) || {}).weather || '', count: (rs.find(r => r.count) || {}).count || '', workers: [], odd: [], names: uniq([].concat(...rs.map(r => r.workers))), content: uniq(rs.map(r => r.content).filter(Boolean)).join('\n'), pages: uniq([].concat(...rs.map(r => r.pages || []))), total: Math.max(0, ...rs.map(r => r.total || 0)), miss: g.ph.length - rs.length, rows: [] }, by = {};
+  [].concat(...rs.map(r => r.items)).forEach(x => { const r = phConv({ ref: x.no ? phByNo(x.no) : x.ref, no: x.no || '', text: (x.no || x.noRaw ? '第 ' + (x.no || x.noRaw) + ' 項　' : '') + x.text, raw: x.qty === '' ? '' : String(x.qty), unit: x.unit, place: phPlace(x.place, x.note), note: x.note, unsure: x.unsure, ans: '' }), k = r.ref + '|' + r.place;
+    if (r.ref && by[k]) { const o = by[k]; o.q = o.q === '' ? r.q : r.q === '' ? o.q : r3(num(o.q) + num(r.q)); o.text += '＋' + r.text; o.unsure = o.unsure || r.unsure; o.cv = '照片有多列，已加總'; return; } by[k] = r; P.rows.push(r); });
+  const s = PH; PH = P; phNames(); if (P.mode === 'man') phFill(); PH = s; return P;
+}
+/** 還要確認幾項（不改動目前畫面） */
+const phAskN = P => { const s = PH; PH = P; try { return P.rows.filter(r => { const c = phCmp(r); return c.k === 'none' || ((c.k === 'diff' || (c.k === 'new' && (phMat(r) || phGrp(r)))) && !r.ans); }).length; } finally { PH = s; } };
+function phqGo(key) { const g = phqGroups().find(x => x.key === key); if (!g) return; if (g.ph.length > PH_DAY) return toast('同一份日報最多 ' + PH_DAY + ' 張照片', 'err'); PHQ.cur = g.ph; PH = phBuild(g); render(); window.scrollTo(0, 0); }
+function phqSet(id, k, v) { const x = PHQ.ph.find(y => y.id === id); if (!x) return; if (k === 'date' && v > today()) { toast('日期不能晚於今天', 'err'); return render(); } x[k] = v; x.guess = false; render(); }
+function phqPrev(id) { const i = PHQ.ph.findIndex(x => x.id === id), p = PHQ.ph.slice(0, i).reverse().find(x => x.date && x.unit); if (!p) return; const x = PHQ.ph[i]; x.date = x.date || p.date; x.unit = x.unit || p.unit; x.guess = false; render(); }
+function phqDrop(id) { const x = PHQ.ph.find(y => y.id === id); if (x) delete PHQ.sig[x.sg]; PHQ.ph = PHQ.ph.filter(y => y !== x); render(); }
+function phqBig(id) { const x = PHQ.ph.find(y => y.id === id); openModal('<div style="overflow:auto;max-height:78vh"><img src="' + x.img + '" alt="日報照片" style="width:100%"></div><div class="row end" style="margin-top:10px"><button class="btn" onclick="closeModal()">關閉</button></div>', true); }
+/** 日報存好了：這份的照片標記完成並釋放記憶體 */
+function phqDone(date, unit) { if (!PHQ || !PHQ.cur) return; PHQ.cur.forEach(x => { x.done = true; x.date = date; x.unit = unit; x.img = x.res = null; }); PHQ.cur = null; PHQ.keep = {}; if (PHQ.ph.every(x => x.done)) PHQ = null; }
+function phqHtml() {
+  const Q = PHQ, ai = D.ai && D.ai.ready, bz = !!Q.busy, live = Q.ph.filter(x => !x.done), un = live.filter(x => !x.res), gs = phqGroups(), lost = live.filter(x => !x.date || !x.unit), sorted = Q.man || live.some(x => x.res || x.err || x.date) || Q.ph.some(x => x.done), dis = bz ? ' disabled' : '';
+  const card = x => { const i = Q.ph.indexOf(x), pv = Q.ph.slice(0, i).some(y => y.date && y.unit); return '<div class="phc"><img src="' + x.th + '" alt="照片 ' + (i + 1) + '，按一下放大" onclick="phqBig(' + x.id + ')"><div><input class="inp" type="date" aria-label="照片 ' + (i + 1) + ' 的日期" max="' + today() + '" value="' + esc(x.date) + '"' + dis + ' onchange="phqSet(' + x.id + ',\'date\',this.value)"><select class="inp" aria-label="照片 ' + (i + 1) + ' 的施工單位"' + dis + ' onchange="phqSet(' + x.id + ',\'unit\',this.value)"><option value="">— 施工單位 —</option>' + dlUnits().map(u => '<option' + (u === x.unit ? ' selected' : '') + '>' + esc(u) + '</option>').join('') + '</select>' +
+    (x.guess ? '<div class="small" style="color:#8a5a00">照片沒寫日期，先沿用前一張</div>' : '') + (x.err ? '<div class="small" style="color:var(--bad)">' + esc(x.err) + '</div>' : ai && !x.res ? '<div class="small muted">還沒讀取</div>' : '') + '<div class="row" style="gap:6px">' + (pv && (!x.date || !x.unit) ? '<button class="btn sm"' + dis + ' onclick="phqPrev(' + x.id + ')">同上一張</button>' : '') + '<button class="btn sm"' + dis + ' onclick="phqDrop(' + x.id + ')">移除</button></div></div></div>'; };
+  const dn = {}; Q.ph.filter(x => x.done).forEach(x => { dn[x.date + '　' + x.unit] = (dn[x.date + '　' + x.unit] || 0) + 1; });
+  let h = '<div class="card"><div class="row"><button class="btn sm" onclick="phqClose()">← 返回</button><h2 style="margin:0">上傳日報照片</h2></div><p class="small muted">可以一次選<b>好幾天、不同施工單位</b>的照片，最多 ' + PHQ_MAX + ' 張，系統會依日期和施工單位分成一天一份。沒有寫數量的頁可以不拍；拍的時候請拍正、整張入鏡、字要清楚。</p>' +
+    '<label for="phF">' + (Q.ph.length ? '再加照片' : '照片') + '</label><input type="file" id="phF" class="inp" accept="image/*" multiple onchange="phPick(this)"' + dis + '>' +
+    (ai ? '' : '<div class="banner info" style="margin-top:12px">自動讀取照片還沒啟用，請自己填每張照片的日期和施工單位，再逐份看著照片填數量。' + (isAdmin() ? '要啟用請到「系統設定 → 照片辨識」。' : '要啟用請聯絡管理員。') + '</div>') +
+    (!sorted && live.length ? '<div class="row" style="margin-top:10px">' + live.map((x, i) => '<span><img class="phm" src="' + x.th + '" alt="照片 ' + (i + 1) + '" onclick="phqBig(' + x.id + ')"><br><button class="btn sm"' + dis + ' onclick="phqDrop(' + x.id + ')">移除</button></span>').join('') + '</div>' : '') +
+    '<div class="row end" style="margin-top:14px"><span class="small" id="phqP">' + (Q.busy === 'load' ? '處理照片中…' : Q.busy === 'read' ? '讀取中 ' + Q.now + '／' + Q.tot + ' 張，請不要關閉網頁…' : live.length ? live.length + ' 張照片' : '') + '</span>' + (sorted ? '' : '<button class="btn' + (ai ? '' : ' pri') + '"' + (live.length && !bz ? '' : ' disabled') + ' onclick="PHQ.man=true;render()">人工對照</button>') + (ai && (un.length || !live.length) ? '<button class="btn pri" id="phB"' + (un.length && !bz ? '' : ' disabled') + ' onclick="phRead()">' + (sorted ? '繼續讀取 ' + un.length + ' 張' : '讀取照片') + '</button>' : '') + '</div></div>';
+  if (!sorted) return h;
+  if (lost.length) h += '<div class="card"><h2 style="margin-top:0">請補日期或施工單位 <span class="small muted" style="font-weight:400">' + lost.length + ' 張</span></h2><div class="phcs">' + lost.map(card).join('') + '</div></div>';
+  h += gs.map(g => { const P = bz ? null : phBuild(g), n = P ? phAskN(P) : 0, d = dlFind(g.date, g.unit), un2 = ai ? g.ph.filter(x => !x.res).length : 0; return '<div class="card"><div class="row"><h2 style="margin:0">' + esc(g.date) + '（' + dlWeek(g.date) + '）　' + esc(g.unit) + '</h2><span class="small muted">' + g.ph.length + ' 張</span>' + (d ? '<span class="chip">已有日報，會補進去</span>' : '') + (un2 && g.ph.length > un2 ? '<span class="chip bad">' + un2 + ' 張還沒讀到</span>' : '') + '<span class="sp"></span>' + (P && P.mode === 'ai' ? (n ? '<span class="chip warn">' + n + ' 項要確認</span>' : '<span class="chip ok">數量不用再確認</span>') : '') + '<button class="btn pri sm"' + dis + ' onclick="phqGo(\'' + esc(g.key) + '\')">核對這一天</button></div><div class="phcs" style="margin-top:10px">' + g.ph.map(card).join('') + '</div></div>'; }).join('');
+  if (Object.keys(dn).length) h += '<div class="card"><h2 style="margin-top:0">已存成日報</h2>' + Object.keys(dn).sort().map(k => '<div style="padding:4px 0"><span class="chip ok">完成</span> ' + esc(k) + '　<span class="small muted">' + dn[k] + ' 張</span></div>').join('') + '</div>';
+  return h;
 }
 function phBig(i, dl) { const s = (dl ? DL.pend : PH.imgs)[i]; openModal('<div style="overflow:auto;max-height:78vh"><img src="' + s + '" alt="日報照片" style="width:100%"></div><div class="row end" style="margin-top:10px"><button class="btn" onclick="closeModal()">關閉</button></div>', true); }
 async function phView(id) { try { const d = await call('dailyPhoto', { id: id }); openModal('<div style="overflow:auto;max-height:78vh"><img src="data:image/jpeg;base64,' + d.data + '" alt="日報照片" style="width:100%"></div><div class="row end" style="margin-top:10px"><button class="btn" onclick="closeModal()">關閉</button></div>', true); } catch (e) { toast(e.message, 'err'); } }
-async function phRead() {
-  const b = $('#phB'); if (b.disabled) return; b.disabled = true; b.textContent = '讀取中，約需一分鐘內…';
-  try {
-    const d = await call('aiReadDaily', { images: PH.imgs.map(x => x.split(',')[1]), places: usePlaces() });
-    PH.date = d.date || PH.date; PH.noDate = !d.date; PH.unit = d.unit || PH.unit; PH.noUnit = !d.unit; PH.weather = d.weather; PH.count = d.count; PH.content = d.content; PH.names = d.workers; PH.pages = d.pages || []; PH.total = d.total || 0; phNames();
-    const by = {}; PH.rows = []; d.items.forEach(x => { const r = phConv({ ref: x.no ? phByNo(x.no) : x.ref, no: x.no || '', text: (x.no || x.noRaw ? '第 ' + (x.no || x.noRaw) + ' 項　' : '') + x.text, raw: x.qty === '' ? '' : String(x.qty), unit: x.unit, place: phPlace(x.place, x.note), note: x.note, unsure: x.unsure, ans: '' }), k = r.ref + '|' + r.place;
-      if (r.ref && by[k]) { const o = by[k]; o.q = o.q === '' ? r.q : r.q === '' ? o.q : r3(num(o.q) + num(r.q)); o.text += '＋' + r.text; o.unsure = o.unsure || r.unsure; o.cv = '照片有多列，已加總'; return; } by[k] = r; PH.rows.push(r); });
-    PH.step = 'check'; PH.mode = 'ai'; render(); window.scrollTo(0, 0);
-  } catch (e) { if (e.message !== 'NEED_LOGIN') toast(e.message, 'err'); if ($('#phB')) { $('#phB').disabled = false; $('#phB').textContent = '讀取照片'; } }
-}
 /** 照片上的人名：在該施工單位名單內的才帶入 */
 function phNames() { const u = (D.units || []).find(x => x.單位 === PH.unit), ok = list(u && u.施工人員); PH.workers = uniq((PH.names || []).filter(n => ok.indexOf(n) >= 0)); PH.odd = uniq((PH.names || []).filter(n => ok.indexOf(n) < 0)); }
-function phManual() { PH.step = 'check'; PH.mode = 'man'; phFill(); render(); window.scrollTo(0, 0); }
 /** 人工對照：先列出系統當天這個單位的材料與日報手填項次，數量留白 */
 function phFill() {
   const o = {}; dlAuto().filter(r => r.date === PH.date && r.unit === PH.unit && r.m).forEach(r => { const k = r.m.物料ID + '|' + r.place; o[k] = { ref: r.m.物料ID, text: '', raw: '', q: '', unit: '', place: r.place, note: '', ans: '', auto: 1 }; });
   const d = dlFind(PH.date, PH.unit); if (d) dlLinesOf(d).forEach(l => { o['C:' + l.no + '|' + l.place] = { ref: 'C:' + l.no, text: '', raw: '', q: '', unit: '', place: l.place, note: l.note, ans: '', auto: 1 }; });
   PH.rows = Object.keys(o).map(k => o[k]);
 }
-function phKey(k, v) { PH[k] = v; if (k === 'date') PH.noDate = false; else { PH.noUnit = false; phNames(); } PH.rows.forEach(r => { r.ans = ''; }); if (PH.mode === 'man' && !PH.rows.some(r => r.q !== '' || !r.auto)) phFill(); render(); }
+function phKey(k, v) { PH[k] = v; if (PHQ && PHQ.cur) PHQ.cur.forEach(x => { x[k] = v; x.guess = false; }); if (k !== 'date') phNames(); PH.rows.forEach(r => { r.ans = ''; }); if (PH.mode === 'man' && !PH.rows.some(r => r.q !== '' || !r.auto)) phFill(); render(); }
 /** 系統這邊的紀錄與可以做的事 → {k 狀態, sys 數量, us 登記, t 可登記的領料單, slip 說明, why} */
 function phCmp(r) {
   const m = phMat(r), no = phNo(r), gr = phGrp(r); if (!m && !no && !gr) return { k: 'none' }; if (r.q === '' || !(num(r.q) > 0)) return { k: 'blank', sys: phSys(r).sys };
@@ -4414,16 +4463,11 @@ function phRow(r, i) {
 function phRef(i, v) { const r = PH.rows[i]; r.ref = v; r.ans = ''; if (r.raw !== '') phConv(r); render(); }
 function phQty(i, v) { const r = PH.rows[i]; r.q = v === '' ? '' : num(v); r.raw = ''; r.cv = ''; r.unsure = false; r.ans = ''; render(); }
 function phHtml() {
-  const top = t => '<div class="row"><button class="btn sm" onclick="phBack()">← 返回</button><h2 style="margin:0">' + t + '</h2></div>', ai = D.ai && D.ai.ready;
-  if (PH.step === 'pick') return '<div class="card">' + top('上傳日報照片') + '<p class="small muted">同一天、同一個施工單位的照片一起上傳，最多 8 張。沒有寫數量的頁可以不拍。拍的時候請拍正、整張入鏡、字要清楚。</p>' +
-    '<label for="phF">照片</label><input type="file" id="phF" class="inp" accept="image/*" multiple onchange="phPick(this)"' + (PH.imgs.length >= 8 ? ' disabled' : '') + '>' +
-    (PH.imgs.length ? '<div class="row" style="margin-top:10px">' + PH.imgs.map((x, i) => '<span><img class="phm" src="' + x + '" alt="照片 ' + (i + 1) + '" onclick="phBig(' + i + ')"><br><button class="btn sm" onclick="PH.imgs.splice(' + i + ',1);render()">移除</button></span>').join('') + '</div>' : '') +
-    (ai ? '' : '<div class="banner info" style="margin-top:12px">自動讀取照片還沒啟用，可以先用人工對照。' + (isAdmin() ? '要啟用請到「系統設定 → 照片辨識」。' : '要啟用請聯絡管理員。') + '</div>') +
-    '<div class="row end" style="margin-top:14px"><button class="btn' + (ai ? '' : ' pri') + '"' + (PH.imgs.length ? '' : ' disabled') + ' onclick="phManual()">人工對照</button>' + (ai ? '<button class="btn pri" id="phB"' + (PH.imgs.length ? '' : ' disabled') + ' onclick="phRead()">讀取照片</button>' : '') + '</div></div>';
-  const L = PH.rows.map(phCmp), n = L.filter((c, i) => c.k === 'none' || ((c.k === 'diff' || (c.k === 'new' && (phMat(PH.rows[i]) || phGrp(PH.rows[i])))) && !PH.rows[i].ans)).length, w = (t, on) => on ? '<div class="small" style="color:var(--bad)">照片上看不出' + t + '，請確認</div>' : '';
-  return '<div class="card">' + top('核對照片內容') + '<p class="small muted" style="margin-bottom:0">還沒有寫入任何資料。數量和系統不同的會逐項詢問，全部確認後才帶入日報。</p></div><div class="phg"><div class="phl">' + PH.imgs.map((x, i) => '<img src="' + x + '" alt="日報照片 ' + (i + 1) + '" onclick="phBig(' + i + ')">').join('') + '</div><div><div class="card"><div class="grid2"><div><label for="phD">日期</label><input class="inp" type="date" id="phD" max="' + today() + '" value="' + esc(PH.date) + '" onchange="if(this.value)phKey(\'date\',this.value)">' + w('日期', PH.noDate) + '</div><div><label for="phU">施工單位</label><select class="inp" id="phU" onchange="phKey(\'unit\',this.value)">' + dlUnits().map(x => '<option' + (x === PH.unit ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' + w('施工單位', PH.noUnit) + '</div></div>' +
+  const top = t => '<div class="row"><button class="btn sm" onclick="phBack()">← 返回照片清單</button><h2 style="margin:0">' + t + '</h2></div>';
+  const L = PH.rows.map(phCmp), n = L.filter((c, i) => c.k === 'none' || ((c.k === 'diff' || (c.k === 'new' && (phMat(PH.rows[i]) || phGrp(PH.rows[i])))) && !PH.rows[i].ans)).length;
+  return '<div class="card">' + top('核對照片內容') + '<p class="small muted" style="margin-bottom:0">還沒有寫入任何資料。數量和系統不同的會逐項詢問，全部確認後才帶入日報。</p></div><div class="phg"><div class="phl">' + PH.imgs.map((x, i) => '<img src="' + x + '" alt="日報照片 ' + (i + 1) + '" onclick="phBig(' + i + ')">').join('') + '</div><div><div class="card"><div class="grid2"><div><label for="phD">日期</label><input class="inp" type="date" id="phD" max="' + today() + '" value="' + esc(PH.date) + '" onchange="if(this.value)phKey(\'date\',this.value)">' + '</div><div><label for="phU">施工單位</label><select class="inp" id="phU" onchange="phKey(\'unit\',this.value)">' + dlUnits().map(x => '<option' + (x === PH.unit ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div></div>' +
     ((ms => ms.length ? '<div class="banner info" style="margin-top:10px">這份日報共 ' + PH.total + ' 頁，沒有看到第 ' + ms.join('、') + ' 頁。如果那幾頁有寫數量，請返回重新上傳。</div>' : '')(PH.mode === 'ai' && PH.total ? Array.from({ length: PH.total }, (_, i) => i + 1).filter(i => (PH.pages || []).indexOf(i) < 0) : [])) +
-    (PH.odd.length ? '<div class="small" style="color:#8a5a00;margin-top:8px">照片上的人名不在' + esc(PH.unit) + '名單內，不會帶入：' + esc(PH.odd.join('、')) + '</div>' : '') + (dlFind(PH.date, PH.unit) ? '<div class="banner info" style="margin-top:10px">這天已經有日報，會帶入那一份；天氣、人數和施工內容只補空白的。</div>' : '') + '</div>' +
+    (PH.mode === 'ai' && PH.miss ? '<div class="banner" style="margin-top:10px">有 ' + PH.miss + ' 張照片沒有讀到內容，請看著照片補上那幾項。</div>' : '') + (PH.odd.length ? '<div class="small" style="color:#8a5a00;margin-top:8px">照片上的人名不在' + esc(PH.unit) + '名單內，不會帶入：' + esc(PH.odd.join('、')) + '</div>' : '') + (dlFind(PH.date, PH.unit) ? '<div class="banner info" style="margin-top:10px">這天已經有日報，會帶入那一份；天氣、人數和施工內容只補空白的。</div>' : '') + '</div>' +
     '<div class="card"><h2 style="margin-top:0">施工數量 <span class="small muted" style="font-weight:400">' + PH.rows.length + ' 項</span></h2>' + (PH.rows.map(phRow).join('') || '<div class="empty">沒有項目</div>') + '<button class="btn sm" onclick="PH.rows.push({ref:\'\',text:\'\',raw:\'\',q:\'\',unit:\'\',place:\'\',note:\'\',ans:\'\'});render()">＋ 新增一項</button><datalist id="dlPl">' + usePlaces().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
     '<div class="row end" style="margin-top:16px"><span class="small muted">' + (n ? '還有 ' + n + ' 項要確認' : '') + '</span><button class="btn pri" id="phGo"' + (n ? ' disabled' : '') + ' onclick="phApply()">帶入日報</button></div></div></div></div>';
 }
@@ -4435,8 +4479,8 @@ async function phApply() {
   const u = (D.units || []).find(x => x.單位 === PH.unit), ls = J.filter(x => phNo(x.r) && num(x.r.q) > 0 && !(x.C.k === 'diff' && x.r.ans === 'keep')).map(x => ({ no: phNo(x.r), qty: x.r.q, place: x.r.place, note: x.r.note, old: x.C.lines || [] }));
   try { for (const x of W) { const f = useFactor(x.m);
       last = x.C.k === 'diff' ? await call('fixUsage', { id: x.C.us[0].紀錄ID, was: useActOf(x.C.us[0], x.m), actual: num(x.r.q) }) : await call('addUsage', { txnId: x.C.t.異動ID, place: x.r.place, qty: Math.min(availLeft(x.C.t), Math.round(num(x.r.q) / f * 10000) / 10000), actual: num(x.r.q), date: PH.date, note: '依日報照片登記', unit: PH.unit, workers: PH.workers.filter(n => list(u && u.施工人員).indexOf(n) >= 0) }); } }
-  catch (e) { if (last) setData(last.__boot); if (e.message !== 'NEED_LOGIN') toast(e.message + '；前面成功的已更正，請再確認剩下的項目', 'err'); render(); return; }
-  const P = PH; PH = null; if (last) { D = last.__boot; index(); }
+  catch (e) { if (last) setData(last.__boot); if (e.message !== 'NEED_LOGIN') toast(e.message + '；前面成功的已更正，請再確認剩下的項目', 'err'); if (PHQ) PHQ.keep = {}; render(); return; }
+  const P = PH; PH = null; if (PHQ) PHQ.keep = {}; if (last) { D = last.__boot; index(); }
   dlOpen(P.date, P.unit); const X = DL; X.weather = X.weather || P.weather; X.content = X.content || P.content; if (P.workers.length && !X.id) X.workers = uniq(X.workers.concat(P.workers)); if (P.count && (!X.id || X.count === '')) X.count = P.count;
   ls.forEach(l => { X.lines = X.lines.filter(y => !l.old.some(z => z.no === y.no && z.place === y.place)); X.lines.push({ no: l.no, qty: String(l.qty), place: l.place, note: l.note }); });
   J.forEach(x => { if (x.m && x.r.no && matNos(x.m).length > 1 && matNos(x.m).indexOf(x.r.no) >= 0) X.pick[x.m.物料ID] = x.r.no; });   // 照片寫哪個項次就歸到哪一項
@@ -4988,7 +5032,14 @@ const baTake = (x, it, act) => { const full = x.r === 1 && act >= it.remU - 0.00
 /* --- 金額：單價只有看得到金額的人才會收到（D.prices），沒有就完全不顯示；匯出的清單一律不含金額 --- */
 const baPrice = (no, k) => { const p = D.prices && D.prices[no]; return p ? num(p[k === 'w' ? 0 : 1]) : 0; };
 const baNT = n => 'NT$ ' + fmtN(Math.round(n));
-const baSumAmt = R => R.mats.reduce((a, p) => a + Object.keys(p.aal).reduce((b, n) => b + p.aal[n] * baPrice(n, 'm'), 0), 0) + R.work.reduce((a, w) => a + w.q * baPrice(w.no, 'w'), 0);
+/** 依項次彙總：全請數量、本次請款（打折後）數量與金額。金額以項次四捨五入到元，總計＝各項相加 */
+function baByNo(R) {
+  const o = {}, at = (k, n, u) => o[k + n] = o[k + n] || { k: k, no: n, u: u, f: 0, q: 0, r: 1, bs: [], names: [], p: baPrice(n, k) };
+  R.mats.forEach(p => Object.keys(p.aal).forEach(n => { const x = at('m', n, p.x.u), nm = p.it.m.名稱; x.f = baR(x.f + p.al[n]); x.q = baR(x.q + p.aal[n]); x.r = p.x.r; if (x.names.indexOf(nm) < 0) x.names.push(nm); x.bs.push({ d: p.it.b.進場日期, nm: nm, f: p.al[n], q: p.aal[n] }); }));
+  R.work.forEach(w => { const x = at('w', w.no, w.x.u); x.f = x.q = baR(x.q + w.q); x.pl = w.x.places; });
+  return Object.keys(o).map(k => { const x = o[k]; x.fa = Math.round(x.f * x.p); x.a = Math.round(x.q * x.p); return x; }).sort((a, b) => ctCmp(a.no, b.no));
+}
+const baSumAmt = R => baByNo(R).reduce((a, x) => a + x.a, 0);
 const baKind = () => PAGE === 'billwork' ? 'w' : 'm';   // 材料與施工分成兩頁申請
 PAGES.billing = () => baPage('m');
 PAGES.billwork = () => baPage('w');
@@ -5066,10 +5117,13 @@ function baAmtSync() { const e = $('#baAmt'); if (!e) return; const R = baCollec
 /** 預覽：所有筆數與金額。只在畫面上看，不匯出 */
 function baPreview() {
   const kd = baKind(), R = baCollect(); if (R.err) return toast(R.err, 'err'); if (!R.mats.length && !R.work.length) return toast('請填本次請款數量', 'err');
-  const L = [], nop = new Set(); R.mats.forEach(p => Object.keys(p.aal).forEach(n => L.push({ no: n, name: label(p.it.m), sub: '進場 ' + p.it.b.進場日期 + (p.x.r < 1 ? '　全請 ' + fmtN(p.al[n]) + ' × 80%' : ''), q: p.aal[n], u: p.x.u, p: baPrice(n, 'm') }))); R.work.forEach(w => L.push({ no: w.no, name: ctName(ctItem(w.no)).replace(/^產品，/, ''), sub: baShort(w.x.places), q: w.q, u: w.x.u, p: baPrice(w.no, 'w') }));
-  L.sort((a, b) => ctCmp(a.no, b.no)); L.forEach(r => { if (!r.p) nop.add(r.no); }); const sum = baSumAmt(R), ok = kd === 'm' ? 'billwork' : 'billing', R2 = can(ok) ? baCollect(kd === 'm' ? 'w' : 'm') : null, s2 = R2 && !R2.err ? baSumAmt(R2) : 0, keep = R.mats.reduce((a, p) => a + (p.x.r < 1 ? Object.keys(p.al).reduce((b, n) => b + (p.al[n] - (p.aal[n] || 0)) * baPrice(n, 'm'), 0) : 0), 0);
-  openModal('<h2>' + (kd === 'm' ? '材料' : '施工') + '請款預覽</h2><p class="small muted">共 ' + L.length + ' 筆。金額只在這裡顯示，匯出的清單不含金額。</p><div class="tbl" style="max-height:52vh;overflow:auto"><table class="small"><thead><tr><th class="num">項次</th><th>項目</th><th class="num">本次請款</th><th class="num">單價</th><th class="num">金額</th></tr></thead><tbody>' + L.map(r => '<tr><td class="num"><b>' + esc(r.no) + '</b></td><td>' + esc(r.name) + '<div class="muted">' + esc(r.sub) + '</div></td><td class="num">' + fmtN(r.q) + ' ' + esc(r.u) + '</td><td class="num">' + (r.p ? fmtN(r.p) : '<span style="color:var(--bad)">未填</span>') + '</td><td class="num"><b>' + fmtN(Math.round(r.q * r.p)) + '</b></td></tr>').join('') + '</tbody></table></div>' +
-    '<div class="basum"><div><span>本次' + (kd === 'm' ? '材料' : '施工') + '請款</span><b>' + baNT(sum) + '</b></div>' + (keep > 0.5 ? '<div class="muted"><span>打八折保留，核准後補請</span><span>' + baNT(keep) + '</span></div>' : '') + (s2 > 0.5 ? '<div class="muted"><span>' + (kd === 'm' ? '施工' : '材料') + '請款（另一頁目前可請）</span><span>' + baNT(s2) + '</span></div><div><span>材料＋施工合計</span><b>' + baNT(sum + s2) + '</b></div>' : '') + '</div><p class="small muted">依合約單價估算，不含安衛費與稅。' + (nop.size ? '<b style="color:var(--bad)">第 ' + esc(Array.from(nop).join('、')) + ' 項沒有單價，沒算進去。</b>' : '') + '</p><div class="row end"><button class="btn pri" onclick="closeModal()">關閉</button></div>', true);
+  const L = baByNo(R), m = kd === 'm', cut = m && L.some(x => x.r < 1), nop = L.filter(x => !x.p).map(x => x.no), sum = L.reduce((a, x) => a + x.a, 0), fs = L.reduce((a, x) => a + x.fa, 0), ok = m ? 'billwork' : 'billing', R2 = can(ok) ? baCollect(m ? 'w' : 'm') : null, s2 = R2 && !R2.err ? baSumAmt(R2) : 0;
+  const sub = x => m ? x.bs.map(b => '進場 ' + esc(b.d.slice(5).replace('-', '/')) + (x.names.length > 1 ? '　' + esc(b.nm) : '') + '　' + fmtN(b.f) + (x.r < 1 ? ' → ' + fmtN(b.q) : '')).join('<br>') : esc(baShort(x.pl || []));
+  openModal('<h2>' + (m ? '材料' : '施工') + '請款預覽</h2><div class="basum" style="margin:0 0 12px;border-top:0;padding-top:0"><div><span>' + (cut ? '打八折後請款總計' : '本次請款總計') + '</span><b style="font-size:24px">' + baNT(sum) + '</b></div></div><p class="small muted">共 ' + L.length + ' 項。金額只在這裡顯示，匯出的清單不含金額。</p>' +
+    '<div class="tbl" style="max-height:50vh;overflow:auto"><table class="small"><thead><tr><th class="num">項次</th><th>項目</th>' + (cut ? '<th class="num">全請數量</th><th class="num">八折後數量</th>' : '<th class="num">請款數量</th>') + '<th class="num">單價</th>' + (cut ? '<th class="num">全請金額</th><th class="num">八折後金額</th>' : '<th class="num">金額</th>') + '</tr></thead><tbody>' +
+    L.map(x => { const u = ' ' + esc(x.u), n = v => x.p ? fmtN(v) : '—'; return '<tr><td class="num"><b>' + esc(x.no) + '</b></td><td style="min-width:190px">' + esc(ctName(ctItem(x.no)).replace(/^產品，/, '')) + (m && x.r === 1 && cut ? ' <span class="chip ok">已核准・全請</span>' : '') + '<div class="onm">' + (cut && x.r < 1 ? '八折後 ' : '') + '<b>' + (x.p ? baNT(x.a) : '單價未填') + '</b></div><div class="muted">' + sub(x) + '</div></td>' + (cut ? '<td class="num">' + fmtN(x.f) + u + '</td>' : '') + '<td class="num">' + fmtN(x.q) + u + '</td><td class="num">' + (x.p ? fmtN(x.p) : '<span style="color:var(--bad)">未填</span>') + '</td>' + (cut ? '<td class="num muted">' + n(x.fa) + '</td>' : '') + '<td class="num"><b>' + n(x.a) + '</b></td></tr>'; }).join('') +
+    '<tr><td></td><td><b>總計</b></td>' + (cut ? '<td></td>' : '') + '<td></td><td></td>' + (cut ? '<td class="num muted">' + fmtN(fs) + '</td>' : '') + '<td class="num"><b style="font-size:15px">' + fmtN(sum) + '</b></td></tr></tbody></table></div>' +
+    '<div class="basum">' + (cut ? '<div class="muted"><span>打八折保留，核准後補請</span><span>' + baNT(fs - sum) + '</span></div>' : '') + (s2 > 0.5 ? '<div class="muted"><span>' + (m ? '施工' : '材料') + '請款（另一頁目前可請）</span><span>' + baNT(s2) + '</span></div><div><span>材料＋施工合計</span><b>' + baNT(sum + s2) + '</b></div>' : '') + '</div><p class="small muted">依合約單價估算，不含安衛費與稅。' + (cut ? '以盞、只、組計的項目，打折後捨去小數。' : '') + (nop.length ? '<b style="color:var(--bad)">第 ' + esc(nop.join('、')) + ' 項沒有單價，沒算進總計。</b>' : '') + '</p><div class="row end"><button class="btn pri" onclick="closeModal()">關閉</button></div>', true);
 }
 AFTER.billing = AFTER.billwork = () => { if (UI.wbT !== 'done') baSync(); };
 /** 勾選或取消批次：這組的數量重新預填 */
