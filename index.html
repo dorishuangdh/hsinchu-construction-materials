@@ -21,10 +21,6 @@ header{background:#14213d;color:#fff;padding:10px 16px;display:flex;align-items:
 header h1{font-size:17px;margin:0;font-weight:600;flex:1;white-space:nowrap}
 header .user{font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 header .user button{background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:13px}
-nav{background:#fff;border-bottom:1px solid var(--line);display:flex;overflow-x:auto;position:sticky;top:0;z-index:5}
-nav button{border:0;background:none;padding:12px 14px;font-size:14px;color:var(--muted);cursor:pointer;white-space:nowrap;border-bottom:3px solid transparent}
-nav button.on{color:var(--pri);border-bottom-color:var(--pri);font-weight:600}
-nav button .lk{font-size:11px;margin-left:3px;opacity:.7}
 main{max-width:1180px;margin:0 auto;padding:16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px}
 h2{font-size:18px;margin:0 0 12px}
@@ -186,24 +182,33 @@ tr.sub td{background:#fbfcfd}
 .pg-cat{text-align:left;background:#fff;color:#1d2433;border:1px solid #d9dfea;border-radius:12px;padding:10px 12px;cursor:pointer;font:inherit}
 .pg-cat .pbar{margin-top:6px}.pg-cat.on{border-color:#2f6fdd;box-shadow:0 0 0 2px rgba(47,111,221,.18);background:#f5f8ff}
 .pgt td{vertical-align:middle}
-/* 外框：桌機左側 5 區＋上方子分頁；平板與手機改成兩排橫向分頁 */
+/* 外框：左側面板（icon＋可展開子分頁）；窄螢幕收成抽屜 */
+#frame{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:calc(100vh - 49px)}
 #page{min-width:0}
-#nav,#subnav{scrollbar-width:none}#nav::-webkit-scrollbar,#subnav::-webkit-scrollbar{display:none}
-#nav{z-index:7}#nav button{position:relative;min-height:44px}
-#subnav{display:flex;gap:4px;overflow-x:auto;background:var(--bg);border-bottom:1px solid var(--line);padding:6px 10px;position:sticky;top:47px;z-index:6}
-#subnav button{border:0;background:none;border-radius:8px;padding:8px 12px;min-height:40px;font:inherit;font-size:14px;color:var(--muted);cursor:pointer;white-space:nowrap}
-#subnav button:hover{background:#e9ecf1}#subnav button.on{background:#14213d;color:#fff;font-weight:600}
-#subnav .lk{font-size:11px;margin-left:3px;opacity:.7}
-#nav button:focus-visible,#subnav button:focus-visible{outline:2px solid var(--pri);outline-offset:-2px}
-@media(min-width:1000px){
-  #frame{display:grid;grid-template-columns:176px minmax(0,1fr);min-height:calc(100vh - 49px)}
-  #nav{flex-direction:column;gap:2px;overflow:visible;border-bottom:0;border-right:1px solid var(--line);padding:12px 10px;height:100vh;align-self:start}
-  #nav button{text-align:left;border:0;border-radius:8px;padding:11px 12px;font-size:15px;color:var(--ink)}
-  #nav button:hover{background:#f3f5f8}#nav button.on{background:var(--pri-weak);color:var(--pri)}
-  #nav button.last{margin-top:10px;border-top:1px solid var(--line);border-radius:0 0 8px 8px}
-  #subnav{top:0;padding:8px 16px}
+#nav{background:#fff;border-right:1px solid var(--line);padding:14px 12px 24px;position:sticky;top:0;height:100vh;overflow-y:auto;align-self:start;z-index:40}
+#nav button{font:inherit;border:0;background:none;color:var(--ink);cursor:pointer;width:100%;text-align:left;display:flex;align-items:center;border-radius:12px}
+.nv-h{display:flex;align-items:center;gap:10px;padding:2px 4px 14px}.nv-h b{display:block;font-size:14.5px;line-height:1.3}.nv-h small{color:var(--muted)}
+.nv-logo{width:36px;height:36px;border-radius:10px;background:#14213d;color:#fff;display:grid;place-items:center;flex:none}.nv-logo svg{width:20px;height:20px}
+#nav .nv{gap:12px;padding:7px 10px 7px 8px;min-height:46px;font-weight:600;font-size:14.5px;margin-top:3px}
+.nv-i{width:32px;height:32px;border-radius:9px;background:#f1f4f9;color:#23314f;display:grid;place-items:center;flex:none}.nv-i svg{width:19px;height:19px}
+.nv-t{flex:1;min-width:0}.nv-c{width:17px;height:17px;color:#8a94a6;flex:none;transition:transform .15s}.nv[aria-expanded=true] .nv-c{transform:rotate(180deg)}
+#nav .nv:hover{background:#f6f8fb}#nav .nv.in .nv-i,#nav .nv.on .nv-i{background:#dbe8fd;color:var(--pri)}#nav .nv.on{background:#eef4fe;color:var(--pri)}
+.nv-s{margin:2px 0 8px 23px;padding-left:12px;border-left:1.5px solid #e6eaf1}.nv-s[hidden]{display:none}
+#nav .nv-s button{padding:8px 12px;min-height:38px;font-size:14px;color:#4b5567;border-radius:9px;margin:1px 0}
+#nav .nv-s button:hover{background:#f6f8fb;color:var(--ink)}#nav .nv-s button.on{background:#eef4fe;color:var(--pri);font-weight:600}
+#nav button:focus-visible,#navBtn:focus-visible{outline:2px solid var(--pri);outline-offset:-2px}
+.nv-sep{height:1px;background:var(--line);margin:12px 4px 9px}#nav .lk{font-size:11px;margin-left:6px;opacity:.7}
+#crumb{max-width:1180px;margin:0 auto;padding:12px 16px 0;font-size:13px;color:var(--muted)}#crumb:empty{display:none}#crumb+main{padding-top:10px}
+#navBtn{display:none;background:rgba(255,255,255,.14);border:0;border-radius:8px;width:42px;height:42px;color:#fff;cursor:pointer;place-items:center;padding:0;flex:none}#navBtn svg{width:24px;height:24px}#navBtn:focus-visible{outline-color:#fff}
+#navBg{display:none}
+@media(max-width:999px){
+  #frame{display:block}#navBtn{display:grid}
+  #nav{position:fixed;left:0;top:0;bottom:0;height:auto;width:min(290px,84vw);z-index:46;transform:translateX(-102%);visibility:hidden;transition:transform .18s,visibility .18s;border-right:0;box-shadow:0 0 40px rgba(15,20,30,.25)}
+  .nav-on #nav{transform:none;visibility:visible}.nav-on #navBg{display:block;position:fixed;inset:0;background:rgba(15,20,30,.45);z-index:45}.nav-on{overflow:hidden}
+  #nav .nv-s button{min-height:44px;font-size:15px}
 }
-@media print{#nav,#subnav{display:none!important}#frame{display:block}}
+@media(prefers-reduced-motion:reduce){#nav,.nv-c{transition:none}}
+@media print{#nav,#navBg,#navBtn,#crumb{display:none!important}#frame{display:block}}
 .dll{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1.1fr) minmax(0,1.2fr) minmax(0,1fr) 40px;gap:6px;margin-bottom:8px;align-items:center}
 .dll .q{display:flex;gap:5px;align-items:center}.dll .q .inp{min-width:0;text-align:right}
 @media(max-width:700px){.dll{grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;padding:8px}.dll>select{grid-column:1/-1}.dll>.btn{grid-column:2;justify-self:end;min-height:40px;min-width:48px}
@@ -213,14 +218,17 @@ tr.sub td{background:#fbfcfd}
 @media(max-width:640px){.dls td.nm{min-width:110px;max-width:120px}
   .qw tr.it2{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--line)}.qw tr.it2 td{border:0;padding:2px 0;text-align:left;white-space:normal}.qw tr.it2 td:nth-child(2){grid-column:1/-1;grid-row:2}.qw tr.it2 td:nth-child(1){grid-row:1}.qw tr.it2 td:nth-child(6){grid-column:2;grid-row:1}.qw tr.it2 td:nth-child(5){grid-column:1/-1}
   .qw tr.it2 td[data-l]::before{content:attr(data-l) '　';color:var(--muted);font-size:12px}}
+.wbg{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:12px}.wbl{display:flex;gap:8px 12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px dashed var(--line);margin-top:8px}.wbl+.wbl{margin-top:0}
+.wbb{border-top:1px dashed var(--line);margin-top:4px;padding-top:6px;display:grid;gap:2px}.wbb .chk{min-height:32px;flex-wrap:wrap;gap:4px 8px}.wbg .er{margin-top:6px;font-weight:600}
 </style>
 </head>
 <body>
-<header><h1 id="ttl">新竹海淡物料管理系統</h1><div class="user" id="userbox"></div></header>
+<header><button id="navBtn" type="button" aria-label="開啟選單" aria-controls="nav" aria-expanded="false" onclick="navShow(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h1 id="ttl">新竹海淡物料管理系統</h1><div class="user" id="userbox"></div></header>
 <div id="frame">
-<nav id="nav" aria-label="主要分區"></nav>
+<nav id="nav" aria-label="主選單"></nav>
+<div id="navBg" onclick="navShow(false)"></div>
 <div id="page">
-<div id="subnav" class="hide" role="navigation" aria-label="子分頁"></div>
+<div id="crumb"></div>
 <main id="app"><div class="empty">載入中…</div></main>
 </div>
 </div>
@@ -257,7 +265,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-29.4';   // 前端版本
+const APP_VER = '2026-12-29.11';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -580,16 +588,26 @@ const can = pid => { const p = (D.pages || []).find(x => x.id === pid); return !
 const isAdmin = () => !!(D.me && D.me.角色 === '管理員');
 
 /* ====================== 外框 ====================== */
-/** 導覽分區：每區一組子分頁。新頁面只要加進這裡；後端有給、但這裡沒列到的頁面會自動歸到「其他」，不會消失 */
+/** 側邊面板分區：每區一個 icon 與可展開的子分頁。新頁面只要加進這裡；後端有給、但這裡沒列到的頁面會自動歸到「其他」，不會消失 */
 const AREAS = [
   { id: 'overview', name: '總覽', pages: ['todo', 'analysis'] },
   { id: 'material', name: '材料管理', pages: ['stock', 'material', 'purchase', 'receive', 'issue', 'inspect', 'review', 'log'] },
   { id: 'works', name: '工程管理', pages: ['progress', 'daily', 'record'] },
   { id: 'quality', name: '品質管理', pages: ['quality'] },
-  { id: 'contract', name: '合約與請款', pages: ['contract'] },
-  { id: 'settings', name: '設定', pages: ['settings'] }
+  { id: 'contract', name: '合約與請款', pages: ['billing', 'contract'] },
+  { id: 'settings', name: '系統設定', pages: ['settings'] }
 ];
-const AREA_LAST = {};   // 每區上次停留的子分頁，切回來時接續
+const NAV_IC = {
+  overview: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.8V20h13V9.8"/><path d="M10 20v-5.5h4V20"/>',
+  material: '<path d="M12 3 4 7.2v9.6L12 21l8-4.2V7.2z"/><path d="m4 7.2 8 4.3 8-4.3"/><path d="M12 11.5V21"/>',
+  works: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M2.5 20h19"/><path d="M21 20V8"/>',
+  quality: '<path d="M12 3 5 5.8v5.4c0 4.4 2.9 7.7 7 9.8 4.1-2.1 7-5.4 7-9.8V5.8z"/><path d="m8.8 11.8 2.3 2.4 4.2-4.6"/>',
+  contract: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9.5 12h6"/><path d="M9.5 16h6"/>',
+  settings: '<path d="M4 7h9"/><path d="M17 7h3"/><circle cx="15" cy="7" r="2"/><path d="M4 17h3"/><path d="M11 17h9"/><circle cx="9" cy="17" r="2"/>',
+  other: '<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>'
+};
+const navSvg = (d, c) => '<svg class="' + (c || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+let NAV_OPEN = null, NAV_AT = '';   // 展開中的分區（記在這台裝置）
 function areasNow() {
   const vis = D.pages.filter(p => p.allowed || !D.me), by = {}, used = {};
   vis.forEach(p => { by[p.id] = p; });
@@ -599,21 +617,21 @@ function areasNow() {
   return out.filter(a => a.pages.length);
 }
 function navDraw() {
-  const as = areasNow(), cur = as.find(a => a.pages.some(p => p.id === PAGE)) || as[0];
-  if (!cur) { $('#nav').innerHTML = $('#subnav').innerHTML = ''; return; }
-  AREA_LAST[cur.id] = PAGE;
-  const lk = on => on ? '<span class="lk">🔒</span>' : '';
-  $('#nav').innerHTML = as.map(a => '<button class="' + (a === cur ? 'on' : '') + (a.id === 'settings' ? ' last' : '') + '"' + (a === cur ? ' aria-current="true"' : '') + ' onclick="goArea(\'' + a.id + '\')">' + esc(a.name) + lk(a.pages.every(p => !p.allowed)) + '</button>').join('');
-  $('#subnav').innerHTML = cur.pages.length < 2 ? '' : cur.pages.map(p => '<button class="' + (p.id === PAGE ? 'on' : '') + '"' + (p.id === PAGE ? ' aria-current="page"' : '') + ' onclick="go(\'' + p.id + '\')">' + esc(p.name) + lk(!p.allowed) + '</button>').join('');
-  $('#subnav').className = cur.pages.length < 2 ? 'hide' : '';
-  ['#nav', '#subnav'].forEach(id => {   // 手機上分頁列可左右滑：讓目前分頁保持在畫面內
-    const box = $(id), on = box.querySelector('.on'); if (on && box.scrollWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; });
+  const as = areasNow(), cur = as.find(a => a.pages.some(p => p.id === PAGE)), lk = on => on ? '<span class="lk" title="需要登入">🔒</span>' : '';
+  if (!NAV_OPEN) NAV_OPEN = new Set(pj(store.get('wm_nav')) || []);
+  if (cur && NAV_AT !== PAGE) { NAV_OPEN.add(cur.id); NAV_AT = PAGE; }   // 換頁時展開所在分區；之後仍可自己收合
+  $('#nav').innerHTML = '<div class="nv-h"><span class="nv-logo">' + navSvg('<path d="M4 4h6v6H4z"/><path d="M14 14h6v6h-6z"/><path d="M7 10v7h7"/>') + '</span><span><b>新竹海淡</b><small>工程管理</small></span></div>' +
+    as.map(a => { const on = a === cur, one = a.pages.length === 1, open = !one && NAV_OPEN.has(a.id), sep = a.id === 'settings' ? '<div class="nv-sep"></div>' : '', ic = '<span class="nv-i">' + navSvg(NAV_IC[a.id] || NAV_IC.other) + '</span>';
+      if (one) { const p = a.pages[0]; return sep + '<button class="nv' + (on ? ' on' : '') + '"' + (on ? ' aria-current="page"' : '') + ' onclick="go(\'' + p.id + '\')">' + ic + '<span class="nv-t">' + esc(a.name) + '</span>' + lk(!p.allowed) + '</button>'; }
+      return sep + '<button class="nv' + (on ? ' in' : '') + (on && !open ? ' on' : '') + '" aria-expanded="' + open + '" aria-controls="nvs_' + a.id + '" onclick="navToggle(\'' + a.id + '\')">' + ic + '<span class="nv-t">' + esc(a.name) + '</span>' + navSvg('<path d="m6 9 6 6 6-6"/>', 'nv-c') + '</button>' +
+        '<div class="nv-s" id="nvs_' + a.id + '"' + (open ? '' : ' hidden') + '>' + a.pages.map(p => '<button class="' + (p.id === PAGE ? 'on' : '') + '"' + (p.id === PAGE ? ' aria-current="page"' : '') + ' onclick="go(\'' + p.id + '\')">' + esc(p.name) + lk(!p.allowed) + '</button>').join('') + '</div>'; }).join('');
+  const pg = D.pages.find(p => p.id === PAGE);
+  $('#crumb').textContent = cur && pg && cur.pages.length > 1 ? cur.name + '　/　' + pg.name : '';
 }
-function goArea(id) {
-  const a = areasNow().find(x => x.id === id); if (!a) return;
-  const p = a.pages.find(x => x.id === AREA_LAST[id]) || a.pages.find(x => x.allowed) || a.pages[0];
-  go(p.id);
-}
+function navToggle(id) { NAV_OPEN.has(id) ? NAV_OPEN.delete(id) : NAV_OPEN.add(id); store.set('wm_nav', JSON.stringify(Array.from(NAV_OPEN))); navDraw(); const b = document.querySelector('[aria-controls="nvs_' + id + '"]'); if (b) b.focus(); }
+/** 手機與平板：面板平常收起，按左上角選單開啟 */
+function navShow(on) { document.body.classList.toggle('nav-on', on); $('#navBtn').setAttribute('aria-expanded', on); if (on) { const b = document.querySelector('#nav [aria-current]') || document.querySelector('#nav button'); if (b) b.focus(); } }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('nav-on')) { navShow(false); $('#navBtn').focus(); } });
 function render() {
   if (!D) return;
   $('#ttl').textContent = D.title;
@@ -634,6 +652,7 @@ function lockedHtml(pg) {
     (D.me ? '<p class="muted">您的帳號沒有此頁權限。</p>' : '<p class="muted">請使用管理員提供的帳號登入。</p><button class="btn pri" onclick="openLogin()">登入</button>') + '</div>';
 }
 function go(pid) {
+  navShow(false);
   PAGE = pid;
   if (location.hash.slice(1) !== pid) location.hash = pid;   // 每頁有自己的網址（#stock、#inspect…）
   render(); window.scrollTo(0, 0);
@@ -880,7 +899,7 @@ PAGES.todo = function () {
       (gaps.length > 8 ? '<div class="small muted">還有 ' + (gaps.length - 8) + ' 批…請到「送審進度」查看</div>' : '') : '<div class="empty" style="padding:14px">沒有待補件 🎉</div>') + '</div></div></div>';
   // 分頁
   h += '<div class="card"><div class="tabs" style="margin:0 0 10px">' + [['mat', '材料自檢 · 可請款 ' + billable.length], ['con', '施工自檢'], ['done', '已請款 ' + billed.length]].map(x => '<button class="' + (tab === x[0] ? 'on' : '') + '" onclick="UI.tdTab=\'' + x[0] + '\';render()">' + x[1] + '</button>').join('') + '</div>';
-  if (tab === 'con') h += '<div class="empty">施工請款尚未建立。<br><span class="small muted">施工查驗進度請到「品質管理」追蹤；查驗已完成的數量之後會在這裡列為可請款。</span></div>';
+  if (tab === 'con') { const w = D.workBills && D.insps ? wbGroups().filter(g => g.avail > 0.01) : []; h += '<div class="empty">' + (w.length ? '有 <b>' + w.length + '</b> 組合約項次的施工查驗已完成、可以請款。' : '目前沒有可請款的施工項目。<br><span class="small muted">「品質管理 → 施工查驗」走到「已完成」後才可以請款。</span>') + (can('billing') ? '<br><button class="btn' + (w.length ? ' pri' : '') + '" style="margin-top:10px" onclick="go(\'billing\')">前往請款申請</button>' : '') + '</div>'; }
   else if (tab === 'done') {
     const isel = UI.tdInv || (UI.tdInv = new Set()), key = x => x.b.批次ID + '|' + x.x.id;
     h += billed.length ? '<div class="row" style="margin-bottom:8px"><span class="small muted">已開發票的請款無法取消；尚未開發票的可勾選後標記</span><span class="sp"></span>' +
@@ -895,8 +914,8 @@ PAGES.todo = function () {
     const sel = UI.tdSel || (UI.tdSel = new Set()), cats = catsOrdered().filter(c => billable.some(x => grp(x.m) === c));
     if (!billable.length) h += '<div class="empty">目前沒有可請款的項目。<br><span class="small muted">材料自檢的送審進度走到「已完成」後，會出現在這裡。</span></div>';
     else {
-      h += '<div class="row" style="margin-bottom:8px"><span class="small muted">勾選要請款的批次，按「標記已請款」後填各批本次請款數量（可分多次請款）</span><span class="sp"></span><button class="btn sm" onclick="tdSelAll()">全選</button>' +
-        (can('todo') ? '<button class="btn pri sm"' + (sel.size ? '' : ' disabled') + ' onclick="openBill()">標記已請款（' + sel.size + '）</button>' : '') + '</div>';
+      h += '<div class="row" style="margin-bottom:8px"><span class="small muted">勾選這次要請的批次，再到「請款申請」分配合約項次</span><span class="sp"></span><button class="btn sm" onclick="tdSelAll()">全選</button>' +
+        (can('billing') ? '<button class="btn pri sm" onclick="tdGoBill()">前往請款申請' + (sel.size ? '（' + sel.size + ' 批）' : '') + '</button>' : '') + '</div>';
       cats.forEach(c => {
         const W = c === WCAT, ms = uniq(billable.filter(x => grp(x.m) === c).map(x => x.m.物料ID));
         h += '<div class="catttl">' + esc(catLabel(c)) + (W ? '　<span class="small" style="font-weight:400">請款單位：重量（kg）</span>' : '') + '</div>' + (W ? '<div style="margin:2px 0 6px">' + billStatTxt(billStatW(c)) + '</div>' : '') +
@@ -914,42 +933,8 @@ PAGES.todo = function () {
 };
 function tdSel(id, on) { const s = UI.tdSel || (UI.tdSel = new Set()); on ? s.add(id) : s.delete(id); render(); }
 function tdSelAll() { const s = UI.tdSel || (UI.tdSel = new Set()); allTrackedBatches().filter(x => stageOf(x.b) === '已完成' && remQty(x.b) > 0).forEach(x => s.add(x.b.批次ID)); render(); }
-let BL = [];
-/** 標記已請款：每個選到的批次填「本次請款數量」（預設＝剩餘量，並依合約可請款數量由舊到新分配）；吊管支架填重量 kg */
-function openBill() {
-  const ids = Array.from(UI.tdSel || []); if (!ids.length) return;
-  const rs = allTrackedBatches().filter(x => ids.indexOf(x.b.批次ID) >= 0 && remQty(x.b) > 0).sort((a, b) => (a.m.物料ID + a.b.進場日期).localeCompare(b.m.物料ID + b.b.進場日期));
-  const left = {}, stat = {}; BL = [];
-  rs.forEach(x => { const m = x.m, W = isW(m), key = W ? 'W:' + grp(m) : m.物料ID;
-    if (!(key in stat)) { stat[key] = W ? billStatW(grp(m)) : billStat(m); left[key] = stat[key].C == null ? Infinity : stat[key].C; }
-    const rem = remQty(x.b), f = useFactor(m), kpu = W ? (weightOf(m, 1) || 0) : 0;
-    const remU = W ? rem * kpu : rem * f, t = Math.min(remU, left[key]); left[key] -= t;
-    BL.push({ bid: x.b.批次ID, m: m, W: W, key: key, rem: rem, f: f, kpu: kpu, remU: remU, pre: W ? Math.round(t * 100) / 100 : Math.round(t / f * 10000) / 10000, date: x.b.進場日期 }); });
-  openModal('<h2>標記已請款</h2><p class="muted small">請填各批「本次請款數量」（0＝這次不請）；沒請完的會留在「可請款」。吊管支架以重量（kg）請款。</p><div class="grid2"><div><label>請款日期</label><input type="date" class="inp" id="blDate" value="' + today() + '"></div><div><label>請款單號（選填）</label><input class="inp" id="blNo"></div></div>' +
-    '<div style="margin-top:8px">' + Object.keys(stat).map(k => { const grpRows = BL.map((r, i) => ({ r: r, i: i })).filter(o => o.r.key === k), m = grpRows[0].r.m;
-      return '<div style="padding:8px 0;border-top:1px dashed var(--line)"><b>' + esc(grpRows[0].r.W ? catLabel(grp(m)) + '（總重量）' : label(m)) + '</b><div>' + billStatTxt(stat[k]) + '</div>' +
-        grpRows.map(o => '<div class="row" style="gap:8px;margin-top:6px;align-items:center"><span class="small" style="min-width:92px">進場 ' + esc(o.r.date) + '</span><span class="small muted">剩 ' + fmtN(o.r.rem) + ' ' + esc(o.r.m.單位) + '</span><span class="sp"></span><input class="inp" id="blq' + o.i + '" type="number" step="any" min="0" inputmode="decimal" style="width:100px;text-align:right" value="' + o.r.pre + '"><span class="small"><b>' + (o.r.W ? 'kg' : esc(o.r.m.單位)) + '</b></span></div>').join('') + '</div>'; }).join('') + '</div>' +
-    '<div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="blBtn" onclick="doBill()">確定請款</button></div>', true);
-}
-async function doBill() {
-  const date = $('#blDate').value, no = $('#blNo').value.trim(), jobs = [], sum = {}, cap = {};
-  for (let i = 0; i < BL.length; i++) {
-    const r = BL[i], v = num($('#blq' + i).value); if (!(v > 0)) continue;
-    if (r.W) { if (v > r.remU + 0.005) return toast('「' + label(r.m) + '」進場 ' + r.date + ' 最多可請 ' + fmtN(Math.round(r.remU * 100) / 100) + ' kg', 'err'); }
-    else if (v > r.rem + 1e-9) return toast('「' + label(r.m) + '」進場 ' + r.date + ' 最多可請 ' + fmtN(r.rem) + ' ' + r.m.單位, 'err');
-    const qty = r.W ? (v >= r.remU - 0.005 ? r.rem : Math.round(v / r.kpu * 10000) / 10000) : v;
-    jobs.push({ bid: r.bid, qty: qty, wt: r.W ? v : null });
-    sum[r.key] = (sum[r.key] || 0) + (r.W ? v : v * r.f);
-    cap[r.key] = r.W ? billStatW(grp(r.m)) : billStat(r.m);
-  }
-  if (!jobs.length) return toast('請填本次請款數量', 'err');
-  for (const k of Object.keys(sum)) { const st = cap[k]; if (st.C != null && sum[k] > st.C + 0.01) {
-    const nm = k.indexOf('W:') === 0 ? catLabel(k.slice(2)) : label(IX.mat[k]);
-    return toast('「' + nm + '」本次請款 ' + fmtN(Math.round(sum[k] * 100) / 100) + ' ' + st.u + ' 超過合約可請款數量 ' + fmtN(Math.round(st.C * 100) / 100) + ' ' + st.u + '（要請款更多請先開立工聯單）', 'err'); } }
-  $('#blBtn').disabled = true;
-  try { for (const j of jobs) { const r = await call('billBatch', { batchId: j.bid, qty: j.qty, weight: j.wt == null ? '' : j.wt, date: date, no: no }); const i = D.batches.findIndex(x => x.批次ID === j.bid); if (i >= 0) D.batches[i] = r.batch; }
-    UI.tdSel = new Set(); closeModal(); index(); render(); toast('已標記 ' + jobs.length + ' 筆請款'); } catch (e) { toast(e.message, 'err'); index(); render(); }
-}
+/** 帶著勾選的批次到「請款申請」（沒勾＝全部） */
+function tdGoBill() { const s = UI.tdSel || new Set(); BA = { off: new Set(s.size ? allTrackedBatches().filter(x => !s.has(x.b.批次ID)).map(x => x.b.批次ID) : []), v: {} }; UI.wbT = ''; UI.tdSel = new Set(); go('billing'); }
 function tdInvSel(k, on) { const s = UI.tdInv || (UI.tdInv = new Set()); on ? s.add(k) : s.delete(k); render(); }
 function openInvoice() {
   const n = (UI.tdInv || new Set()).size; if (!n) return;
@@ -3521,7 +3506,7 @@ function progManual() {
   const rows = (D.contracts || []).filter(ctManual).sort((a, b) => ctCmp(a.項次, b.項次)); if (!rows.length || !D.dailyItems) return '';
   const S = {}; D.dailyItems.forEach(x => { S[x.項次] = (S[x.項次] || 0) + num(x.數量); });
   const tr = r => { const s = S[r.項次] || 0, q = num(r.合約數量), over = q > 0 && s > q + 1e-9;
-    return '<tr><td class="num"><b>' + esc(r.項次) + '</b></td><td>' + esc(ctName(r)) + (r.狀態 === '待確認' ? ' <span class="chip bad">待確認</span>' : '') + '</td><td class="num">' + (q ? fmtN(q) + ' ' + esc(r.單位) : '<span class="muted">—</span>') + '</td><td class="num"' + (over ? ' style="color:var(--bad)"' : '') + '><b>' + fmtN(s) + ' ' + esc(r.單位) + '</b>' + (over ? '<br><span class="small">超出合約</span>' : '') + '</td></tr>'; };
+    return '<tr><td class="num"><b>' + esc(r.項次) + '</b></td><td>' + esc(ctName(r)) + (r.狀態 !== '正式' ? ' <span class="chip bad">' + esc(r.狀態) + '</span>' : '') + '</td><td class="num">' + (q ? fmtN(q) + ' ' + esc(r.單位) : '<span class="muted">—</span>') + '</td><td class="num"' + (over ? ' style="color:var(--bad)"' : '') + '><b>' + fmtN(s) + ' ' + esc(r.單位) + '</b>' + (over ? '<br><span class="small">超出合約</span>' : '') + '</td></tr>'; };
   const T = a => '<div class="tbl"><table><thead><tr><th class="num">項次</th><th>合約名稱</th><th class="num">合約數量</th><th class="num">累計已施工</th></tr></thead><tbody>' + a.map(tr).join('') + '</tbody></table></div>';
   const show = rows.filter(r => r.計價類型 === '僅工資' || S[r.項次]), rest = rows.filter(r => show.indexOf(r) < 0);
   return '<div class="card"><h2 style="margin-top:0">僅工資與其他項次</h2><p class="small muted" style="margin:-6px 0 10px">沒有對應物料的合約項次，數量來自施工日報，直接列累計。</p>' + (show.length ? T(show) : '') +
@@ -3565,7 +3550,7 @@ PAGES.progress = function () {
         '<td class="num">' + (P.t ? (P.t - P.b >= 0 ? fmtN(P.t - P.b) + ' ' + u : '<span style="color:var(--bad)">超出 ' + fmtN(P.b - P.t) + ' ' + u + '</span>') : '—') + '</td>' +
         '<td style="min-width:220px"><div class="row" style="flex-wrap:nowrap;gap:8px"><div style="flex:1">' + progBar(P.p) + '</div><b style="width:56px;text-align:right' + (P.p > 100 ? ';color:var(--bad)' : '') + '">' + pctTxt(P.p) + '</b></div></td>' +
         (canSet ? '<td><button class="btn sm" onclick="setCq(\'' + m.物料ID + '\')">' + (P.c ? '修改' : '設定') + '</button></td>' : '') + '</tr>' + subRows(P); }
-    const cn = contractOf(m);   // 施工進度以合約名稱呈現；沒有合約名稱時用物料名稱
+    const cn = contractOf(m) || matNos(m).map(n => n + '.' + ctName(ctItem(n)).replace(/^產品，/, '')).join('／');   // 施工進度以合約名稱呈現（含在合約項次頁指定的對應）；沒有時用物料名稱
     return '<tr><td>' + (cn ? '<b>' + esc(cn) + '</b><br><span class="muted small">物料：' + esc(label(m)) + '</span>' + ctBreak(m)
         : '<b>' + esc(m.名稱) + '</b>' + (m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') + '<br><span class="chip">' + (String(m.合約項目 || '').trim() === PENDING_CONTRACT ? PENDING_CONTRACT : '未填合約名稱') + '</span>') + (woChip(m) ? '<br>' + woChip(m) : '') +
       (q && isW(m) ? '<br><span class="chip pri">吊管支架依總重計算</span>' : '') + (q ? '<br><span class="small muted">' + esc(catLabel(grp(m))) + '</span>' : '') + '</td>' +
@@ -4280,8 +4265,12 @@ function qMatrix() {
   const at = (place, nos) => { const g = G(nos), k = (place || NOPLACE) + '|' + g.join(','); return o[k] = o[k] || { place: place || NOPLACE, nos: g, built: 0, insp: 0, done: 0, last: '', units: [] }; };
   dlAuto().forEach(r => { if (!r.nos.length) return; const x = at(r.place, r.nos); x.built += r.q; if (r.date > x.last) x.last = r.date; if (r.unit && x.units.indexOf(r.unit) < 0) x.units.push(r.unit); });
   (D.dailyItems || []).forEach(r => { const x = at(r.施工地點, [r.項次]); x.built += num(r.數量); if (r.日期 > x.last) x.last = r.日期; if (x.units.indexOf(r.施工單位) < 0) x.units.push(r.施工單位); });
-  (D.insps || []).forEach(r => { const x = at(r.施工地點, list(r.項次)); x.insp += num(r.數量); if (r.階段 === '已完成') x.done += num(r.數量); });
-  return Object.keys(o).map(k => o[k]);
+  // 期初區域用量補登：把早期沒填地點的施工量分到各地點（總量不變，從「未登記地點」扣出）
+  (D.txns || []).forEach(t => { if (t.類型 !== '區域分配') return; const m = IX.mat[t.物料ID]; if (!m || typeOf(m) !== '主材') return; const w = isW(m), nos = w ? (D.contracts || []).filter(r => r.對應大項目 === WCAT).map(r => r.項次) : matNos(m); if (!nos.length) return;
+    const u = usedOf(t, m), v = w ? usedWeight(m, u) || 0 : u; if (!(v > 0)) return; at(String(t.施工地點 || '').trim(), nos).built += v; at('', nos).built -= v; });
+  (D.insps || []).forEach(r => { const ps = list(r.施工地點); let left = num(r.數量);   // 一筆查驗可含多個地點：依序沖抵各地點的施工量，剩下的（預估後續施工）算在最後一個地點
+    ps.forEach((p, i) => { const x = at(p, list(r.項次)), q = i === ps.length - 1 ? left : Math.min(left, Math.max(0, x.built - x.insp)); left -= q; x.insp += q; if (r.階段 === '已完成') x.done += q; }); });
+  return Object.keys(o).map(k => o[k]).filter(x => { x.built = Math.max(0, r3(x.built)); return x.built > 0.01 || x.insp > 0; });
 }
 /** 三個日期：自檢＝品管查驗、申請＝資料送審、監造＝監造查驗，各取最近一次 */
 function qDates(r) { const g = qLog(r), f = s => { for (let i = g.length - 1; i >= 0; i--) if (g[i].階段 === s) return String(g[i].時間 || '').slice(0, 10); return ''; }; return { a: f('品管查驗'), b: f('資料送審'), c: f('監造查驗') }; }
@@ -4303,7 +4292,7 @@ function qStepper(r) {
 if (!UI.openQ) UI.openQ = new Set();
 PAGES.quality = function () {
   const all = D.insps || [], tab = UI.qlT === 'wait' ? 'wait' : 'flow', M = qMatrix(), wait = M.filter(x => x.built - x.insp > 0.01);
-  const h = '<div class="card"><div class="row"><h2 style="margin:0">施工查驗</h2><span class="sp"></span><button class="btn pri" onclick="qForm()">＋ 新增查驗</button></div>' +
+  const h = '<div class="card"><div class="row"><h2 style="margin:0">施工查驗</h2><span class="sp"></span>' + (can('review') ? '<button class="btn" onclick="go(\'review\')">材料自檢 → 送審進度</button>' : '') + ((D.inspSeed || []).length ? '<button class="btn" onclick="qImport()">匯入以前的查驗（' + D.inspSeed.length + '）</button>' : '') + '<button class="btn pri" onclick="qForm()">＋ 新增查驗</button></div>' +
     '<div class="tabs" style="margin:10px 0"><button class="' + (tab === 'flow' ? 'on' : '') + '" onclick="UI.qlT=\'\';render()">查驗進度 ' + all.filter(r => r.階段 !== '已完成').length + '</button><button class="' + (tab === 'wait' ? 'on' : '') + '" onclick="UI.qlT=\'wait\';render()">未列查驗 ' + wait.length + '</button></div>';
   return h + (tab === 'wait' ? qWaitHtml(wait) : qFlowHtml(all));
 };
@@ -4321,7 +4310,7 @@ function qFlowHtml(all) {
   let cur = null;
   return '<div class="stats">' + S.map(s => '<div class="stat clickable' + (st === s ? ' on' : '') + '" role="button" tabindex="0" onkeydown="if(event.key===\'Enter\')this.click()" onclick="UI.qlS=UI.qlS===\'' + s + '\'?\'\':\'' + s + '\';render()"><b>' + all.filter(r => r.階段 === s).length + '</b><span>' + s + '</span></div>').join('') + '</div>' +
     '<input class="inp" placeholder="🔍 施工地點、項次、名稱、施工單位" value="' + esc(UI.qlQ || '') + '" id="q_qlQ" oninput="UI.qlQ=this.value;rerenderKeep(this)"><div class="small muted" style="margin-top:6px">' + (st ? '只看「' + esc(st) + '」，再按一次取消篩選' : '已完成的不列出，按「已完成」可查看') + '</div></div>' +
-    (rs.map(r => { let g = ''; if (r.施工地點 !== cur) { cur = r.施工地點; g = '<div class="catttl">' + esc(cur) + '</div>'; } return g + qFold(r); }).join('') || '<div class="card empty">' + (all.length ? '沒有符合的查驗' : '還沒有查驗紀錄。到「未列查驗」可由已施工的數量直接建立。') + '</div>');
+    (rs.map(r => { let g = ''; if (r.施工地點 !== cur) { cur = r.施工地點; g = '<div class="catttl">' + esc(cur) + '</div>'; } return g + qFold(r); }).join('') || '<div class="card empty">' + (all.length ? '沒有符合的查驗' : '還沒有<b>施工</b>查驗紀錄。到「未列查驗」可由已施工的數量直接建立。<br><span class="small">材料進場的自檢與送審在「材料管理 → 自檢追蹤、送審進度」。</span>') + '</div>');
 }
 function qFold(r) {
   const nos = list(r.項次), open = UI.openQ.has(r.查驗ID), ds = qDocs(r), got = list(r.文件).filter(x => ds.indexOf(x) >= 0), warn = qDateWarn(r), id = r.查驗ID, F = qFlow(r), i = F.indexOf(r.階段), g = qLog(r);
@@ -4341,6 +4330,22 @@ function qFold(r) {
   return h + '</div>';
 }
 const qGet = id => (D.insps || []).find(x => x.查驗ID === id);
+/** 以前已做的查驗：列出來核對、選目前關卡，勾選後才寫入 */
+function qImport() {
+  const M = qMatrix(), rs = D.inspSeed, d5 = x => x ? x.slice(5).replace('-', '/') : '—';
+  openModal('<h2>匯入以前的查驗</h2><p class="small muted">由「達昌送審資料／【施工自檢】」的資料夾與申請單整理。請核對數量並選擇目前關卡，按「匯入」才會寫入。監造查驗後續已經完成的，請改選「已完成」，才可以請款。</p>' +
+    rs.map((x, i) => { const g = qGroup([x.no]), F = QF[x.d.length > 1 ? '自檢＋監造' : '僅自檢'], cur = x.d.length > 1 ? '監造查驗' : '品管查驗', left = M.filter(y => list(x.place).indexOf(y.place) >= 0 && y.nos.join() === g.join()).reduce((a, y) => a + Math.max(0, y.built - y.insp), 0), over = r3(x.qty - left);
+      return '<div style="border-top:1px solid var(--line);padding:10px 0"><label class="chk" style="margin:0"><input type="checkbox" class="qi" data-i="' + i + '" checked><b>' + esc(x.place) + '　' + esc(g.join('、') || x.no) + '　' + esc(g.length ? qName(g) : '（尚無此項次）') + '</b></label>' +
+        '<div class="small" style="margin:4px 0 6px 26px">數量 <b>' + fmtN(x.qty) + ' ' + esc(qUnit(g)) + '</b>　' + (x.d.length > 1 ? '自檢 ' + d5(x.d[0]) + '・申請 ' + d5(x.d[1]) + '・監造 ' + d5(x.d[2]) : '自檢 ' + d5(x.d[0]) + '・僅自檢') + (x.note ? '　<span class="muted">' + esc(x.note) + '</span>' : '') +
+        '<div class="muted">系統施工量 ' + fmtN(left) + ' ' + esc(qUnit(g)) + (over > 0.01 ? '，<b style="color:var(--bad)">查驗多 ' + fmtN(over) + '</b>' : over < -0.01 ? '，剩 ' + fmtN(-over) + ' 未列查驗' : '，數量相符') + '</div></div>' +
+        '<div class="row" style="margin-left:26px"><span class="small muted">目前關卡</span><select class="inp" id="qi' + i + '" aria-label="目前關卡" style="width:auto;padding:5px 30px 5px 8px">' + F.slice(F.indexOf(cur)).map(s => '<option>' + s + '</option>').join('') + '</select></div></div>'; }).join('') +
+    '<div class="row end" style="margin-top:12px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="qiB" onclick="qImportDo()">匯入</button></div>', true);
+}
+async function qImportDo() {
+  const pick = {}; $$('.qi').forEach(c => { if (c.checked) pick[D.inspSeed[+c.dataset.i].key] = $('#qi' + c.dataset.i).value; });
+  if (!Object.keys(pick).length) return toast('請勾選要匯入的項目', 'err'); $('#qiB').disabled = true;
+  try { const d = await call('importInsp', { pick: pick }); closeModal(); setData(d.__boot); toast('已匯入 ' + d.result.count + ' 筆查驗'); } catch (e) { toast(e.message, 'err'); if ($('#qiB')) $('#qiB').disabled = false; }
+}
 async function qStage(id, to) {
   const r = qGet(id), dE = $('#qd_' + id), date = dE ? dE.value : today(); let note = '';
   if (date > today()) { toast('執行日期不能晚於今天', 'err'); return render(); }
@@ -4370,7 +4375,7 @@ function qForm(id, place, nos) {
 function qfMode() { const n = $('#qfN').value.split(','), c = ctItem(n[0]); if (c) $('#qfM').value = c.對應大項目 === WCAT ? '僅自檢' : '自檢＋監造'; }   // 鐵材件只做自檢
 /** 這個地點×項次還能列查驗的數量（編輯時加回自己原本的量） */
 function qfLeft() {
-  const p = $('#qfP').value.trim(), k = $('#qfN').value, b = $('#qfB'), x = qMatrix().find(x => x.place === p && x.nos.join(',') === k), left = (x ? x.built - x.insp : 0) + (b.dataset.k === p + '|' + k ? num(b.dataset.q) : 0), u = k ? qUnit(k.split(',')) : '';
+  const p = $('#qfP').value.trim(), k = $('#qfN').value, b = $('#qfB'), left = qMatrix().filter(x => list(p).indexOf(x.place) >= 0 && x.nos.join(',') === k).reduce((a, x) => a + Math.max(0, x.built - x.insp), 0) + (b.dataset.k === p + '|' + k ? num(b.dataset.q) : 0), u = k ? qUnit(k.split(',')) : '';
   $('#qfU').textContent = u ? '（' + u + '）' : ''; $('#qfL').textContent = p && k ? '這個地點還沒列查驗的施工量：' + fmtN(Math.max(0, left)) + ' ' + u : ''; return Math.max(0, left);
 }
 async function qSave(id) {
@@ -4417,7 +4422,7 @@ PAGES.contract = function () {
     const ms = L[r.項次] || [], pend = ms.reduce((s, m) => s + ctWoPend(m), 0);
     return '<tr><td class="num"><b>' + esc(r.項次) + '</b></td><td>' + esc(r.合約名稱) + (r.備註 ? '<div class="small muted">' + esc(r.備註) + '</div>' : '') + '</td><td>' + esc(r.單位) + '</td>' +
       '<td class="num">' + (r.合約數量 === '' ? '<span class="muted">—</span>' : '<b>' + fmtN(r.合約數量) + '</b>') + '</td>' +
-      '<td><span class="chip ' + (r.計價類型 === '僅工資' ? 'warn' : '') + '">' + esc(r.計價類型) + '</span>' + (r.狀態 === '待確認' ? ' <span class="chip bad">待確認</span>' : '') + '</td>' +
+      '<td><span class="chip ' + (r.計價類型 === '僅工資' ? 'warn' : '') + '">' + esc(r.計價類型) + '</span>' + (r.狀態 !== '正式' ? ' <span class="chip bad">' + esc(r.狀態) + '</span>' : '') + '</td>' +
       '<td class="small">' + (r.對應大項目 ? '<span class="chip pri">重量：' + esc(r.對應大項目) + '</span> ' : '') + (ms.length ? ms.map(m => '<span class="chip">' + esc(label(m)) + '</span>').join(' ') : (r.對應大項目 ? '' : '<span class="muted">尚未對應物料</span>')) + (r.日報單位 ? '<div class="muted">只列在' + esc(r.日報單位) + '的日報</div>' : '') +
       (ms.length > 1 ? '<div class="muted">同一項次由 ' + ms.length + ' 項物料共用</div>' : '') + (pend > 0 ? '<div class="muted">另有工聯單追加 ' + fmtN(pend) + '</div>' : '') + '</td>' +
       '<td style="white-space:nowrap"><button class="btn sm" onclick="ctEdit(\'' + esc(r.項次) + '\')">編輯</button></td></tr>';
@@ -4439,7 +4444,7 @@ function ctEdit(no) {
     '<label>合約名稱<textarea class="inp" id="ctName" style="min-height:60px">' + esc(r.合約名稱 || '') + '</textarea></label>' +
     '<div class="grid2"><label>合約數量（僅工資可留空）<input class="inp" id="ctQty" type="number" step="any" min="0" inputmode="decimal" value="' + esc(r.合約數量 || '') + '"></label>' +
     '<label>計價類型<select class="inp" id="ctType">' + opt(['連工帶料', '僅工資'], r.計價類型 || '連工帶料') + '</select></label></div>' +
-    '<div class="grid2"><label>狀態<select class="inp" id="ctState">' + opt(['正式', '待確認'], r.狀態 || '正式') + '</select></label>' +
+    '<div class="grid2"><label>狀態<select class="inp" id="ctState">' + opt(['正式', '待確認', '待合約新增'], r.狀態 || '正式') + '</select></label>' +
     '<label>對應大項目（以重量計的項次才填）<select class="inp" id="ctCat"><option value="">（無）</option>' + opt((D.categories || []).filter(Boolean), r.對應大項目 || '') + '</select></label></div>' +
     '<label style="margin-bottom:0">對應物料</label><div id="ctMats"></div><select class="inp" id="ctMatAdd" onchange="ctMatPick(this)"><option value="">＋ 加入對應物料…</option>' + matOpts('', '', x => typeOf(x) === '主材') + '</select>' +
     '<label>列入哪些施工單位的日報（都不勾＝全部單位）</label><div class="row" style="gap:4px 14px">' + uniq((D.units || []).map(u => u.單位).concat(list(r.日報單位))).filter(Boolean).map(u => '<label class="chk" style="margin:0;min-height:34px"><input type="checkbox" class="ctDU" value="' + esc(u) + '"' + (list(r.日報單位).indexOf(u) >= 0 ? ' checked' : '') + '>' + esc(u) + '</label>').join('') + '</div>' +
@@ -4473,7 +4478,7 @@ async function ctOpenImport() {
   const need = (s.新增 || 0) + todo.filter(x => x.處理 === '拆分追加' || x.處理 === '修正為合約表').length;
   openModal('<h2>核對合約表（DA-A057 合約表 0E 版）</h2>' +
     '<div class="row" style="gap:6px;flex-wrap:wrap"><span class="chip ok">一致 ' + (s.一致 || 0) + '</span><span class="chip pri">新增項次 ' + (s.新增 || 0) + '</span><span class="chip warn">數量不同 ' + (s.數量不同 || 0) + '</span><span class="chip bad">名稱不同 ' + (s.名稱不同 || 0) + '</span></div>' +
-    '<p class="small muted" style="margin:8px 0">名稱只要有一點不同就視為新增項次，不做模糊配對。第 3 項（吊管支架）以重量計，對應「吊管支架」大類；第 71～99 項燈具先列為「待確認」；第 103～107 項為僅工資（業主供料）。</p>' +
+    '<p class="small muted" style="margin:8px 0">名稱只要有一點不同就視為新增項次，不做模糊配對。第 3 項（吊管支架）以重量計，對應「吊管支架」大類；第 71～99 項燈具先列為「待確認」（投光燈 72、77、82、87、88 已對應）；第 103～107 項為僅工資（業主供料）。</p>' +
     '<h3 style="margin:10px 0 4px">物料的合約數量（' + d.物料.length + ' 項有項次，' + todo.length + ' 項需處理）</h3>' +
     (todo.length ? '<div class="tbl"><table><thead><tr><th>物料</th><th>項次</th><th class="num">合約表</th><th class="num">系統現有</th><th>處理</th></tr></thead><tbody>' + todo.map(x => '<tr><td>' + esc(x.名稱) + '</td><td>' + esc(x.項次.join('、')) + '</td><td class="num">' + fmtN(x.合約表數量) + '</td><td class="num">' + (x.系統數量 == null ? '—' : fmtN(x.系統數量)) + '</td><td class="small">' +
       (x.處理 === '拆分追加' ? '合約數量改為 ' + fmtN(x.合約表數量) + '，差額 <b>' + fmtN(x.差額) + '</b> 記為工聯單追加（單號待補）' : x.處理 === '修正為合約表' ? '改為合約表數量（差 ' + fmtN(x.差額) + '，視為四捨五入）' : esc(x.處理)) + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="small muted">全部一致，不需處理。</div>') +
@@ -4484,6 +4489,206 @@ async function ctOpenImport() {
 async function ctApply() {
   if (!(await ask('套用合約表？', { msg: '會建立缺少的合約項次，並依上表調整物料的合約數量。不會刪除任何資料。', ok: '套用' }))) return;
   try { const d = await run('contractApply', {}); const r = (d && d.result) || {}; closeModal(); toast('已建立 ' + (r.新增項次 || 0) + ' 個項次；拆分追加 ' + (r.拆分追加 || 0) + ' 筆、修正 ' + (r.修正數量 || 0) + ' 筆'); } catch (e) { }
+}
+
+/* ########## 模組｜請款：請款申請（材料＋施工）、請款清單匯出 ########## */
+/* ---------- 請款申請 ---------- */
+/* 材料：自檢送審「已完成」的進場批次；施工：施工查驗「已完成」的數量。兩者各自以合約項次數量為上限，
+   還沒併入合約的工聯單不能請。同材料多個項次可分別填；沒請完的留在系統，下次再勾選。 */
+let BA = { off: new Set(), v: {} };   // off＝這次不請的批次；v＝手動改過的數量 {'m|項次': 值, 'w|項次': 值}
+const baR = n => Math.round(n * 100) / 100, wbBilled = no => (D.workBills || []).reduce((a, r) => a + (r.項次 === no ? num(r.數量) : 0), 0);
+const baLim = it => { const v = (BA.q || {})[it.b.批次ID]; return v === undefined || v === '' ? it.remU : Math.min(it.remU, Math.max(0, num(v))); };   // 這批這次最多請多少（可手動指定只請一部分）
+const billU = (m, x) => isW(m) ? billW(m, x) : (x.uq != null && x.uq !== '' ? num(x.uq) : num(x.qty) * useFactor(m));   // 一筆材料請款的施工單位數量
+/** 合約上限（與後端 ctCap_ 相同規則） */
+function baCap(nos) {
+  const L = ctLinks(), rs = nos.map(ctItem), base = rs.reduce((a, r) => a + num(r.合約數量), 0), ms = uniq([].concat(...nos.map(n => L[n] || []))); let ex = 0;
+  rs.forEach(r => { if (r.對應大項目) ex += Math.max(0, (catWeight(r.對應大項目) || num(r.合約數量)) - num(r.合約數量)); });
+  if (ms.length) ex += Math.max(0, Math.max(...ms.map(m => num(m.合約數量))) - base);
+  return { extra: ex, limited: !(base === 0 && rs.every(r => r.計價類型 === '僅工資')) };
+}
+/** 各項次剩餘與預填：依項次順序先補滿合約 */
+function baRows(kind, x, avail) {
+  const cap = baCap(x.nos); x.limited = cap.limited; x.ok = x.nos.every(n => ctItem(n).狀態 === '正式');
+  x.rows = x.nos.map(n => { const c = num(ctItem(n).合約數量), b = baR(x.billed[n] || 0); return { k: kind + '|' + n, no: n, c: c, b: b, left: Math.max(0, baR(c - b)) }; });
+  x.exLeft = Math.max(0, baR(cap.extra - x.rows.reduce((a, r) => a + Math.max(0, r.b - r.c), 0)));
+  x.room = cap.limited ? baR(x.rows.reduce((a, r) => a + r.left, 0) + x.exLeft) : Infinity;
+  let t = avail; x.rows.forEach(r => { r.pre = baR(Math.min(t, cap.limited ? r.left : Infinity)); t = baR(t - r.pre); });
+  return x;
+}
+const baVal = r => BA.v[r.k] !== undefined ? BA.v[r.k] : (r.pre > 0 ? r.pre : '');
+/** 材料：每組項次一張卡，內含可請款批次；沒有對應項次的材料歸到 no */
+function matGroups() {
+  const o = {}, no = {}, wn = (D.contracts || []).filter(r => r.對應大項目 === WCAT).map(r => r.項次);
+  allTrackedBatches().filter(x => typeOf(x.m) === '主材').forEach(({ m, b }) => {
+    const nos = isW(m) ? wn : matNos(m), W = isW(m), bs = billsOf(b), tot = W ? weightOf(m, b.數量) || 0 : num(b.數量) * useFactor(m), rem = remQty(b);
+    const remU = rem > 0 ? Math.max(0, baR(tot - bs.reduce((a, x) => a + billU(m, x), 0))) : 0, it = { m: m, b: b, W: W, rem: rem, remU: remU, tot: baR(tot) };
+    if (!nos.length) { if (stageOf(b) === '已完成' && remU > 0) (no[m.物料ID] = no[m.物料ID] || { m: m, W: W, bs: [] }).bs.push(it); return; }
+    const g = qGroup(nos), k = g.join(','), x = o[k] = o[k] || { key: k, nos: g, bs: [], billed: {}, loose: 0, flow: 0, u: W ? 'kg' : useUnit(m) };
+    bs.forEach(y => { if (y.al) Object.keys(y.al).forEach(n => { x.billed[n] = (x.billed[n] || 0) + num(y.al[n]); }); else x.loose += billU(m, y); });
+    if (stageOf(b) === '已完成') { if (remU > 0) x.bs.push(it); } else x.flow += remU;
+  });
+  const gs = Object.keys(o).map(k => { const x = o[k]; let l = x.loose;
+    x.nos.forEach((n, i) => { const b = x.billed[n] || 0, t = i === x.nos.length - 1 ? l : Math.min(l, Math.max(0, num(ctItem(n).合約數量) - b)); x.billed[n] = b + t; l -= t; });   // 早期沒拆項次的請款：依序補滿
+    x.bs.sort((a, b) => a.b.進場日期.localeCompare(b.b.進場日期)); x.avail = baR(x.bs.reduce((a, y) => a + y.remU, 0));
+    x.sel = x.bs.filter(y => !BA.off.has(y.b.批次ID)); x.selU = baR(x.sel.reduce((a, y) => a + baLim(y), 0));
+    return baRows('m', x, x.selU); }).sort((a, b) => ctCmp(a.nos[0], b.nos[0]));
+  return { gs: gs, no: Object.keys(no).map(k => no[k]) };
+}
+/** 施工：每組項次一張卡 */
+function wbGroups() {
+  const o = {};
+  (D.insps || []).forEach(r => { const g = qGroup(list(r.項次)); if (!g.length) return; const k = g.join(','), x = o[k] = o[k] || { key: k, nos: g, pass: 0, flow: 0, places: [], billed: {}, u: qUnit(g) }; if (r.階段 === '已完成') { x.pass += num(r.數量); list(r.施工地點).forEach(p => { if (x.places.indexOf(p) < 0) x.places.push(p); }); } else x.flow += num(r.數量); });
+  return Object.keys(o).map(k => { const x = o[k]; x.nos.forEach(n => { x.billed[n] = wbBilled(n); }); x.done = baR(x.nos.reduce((a, n) => a + x.billed[n], 0)); x.has = x.selU = Math.max(0, baR(x.pass - x.done)); baRows('w', x, x.has); x.avail = x.ok ? Math.min(x.has, x.room) : 0; return x; }).sort((a, b) => ctCmp(a.nos[0], b.nos[0]));
+}
+function baCheck(x) {
+  const v = x.rows.map(r => num(baVal(r))), sum = baR(v.reduce((a, b) => a + b, 0)), over = baR(x.rows.reduce((a, r, i) => a + Math.max(0, r.b + v[i] - r.c) - Math.max(0, r.b - r.c), 0)), u = x.u;
+  if (v.some(n => n < 0)) return { sum: sum, v: v, err: '數量不可為負數' };
+  if (sum > x.selU + 0.001) return { sum: sum, v: v, err: '合計 ' + fmtN(sum) + ' 超過' + (x.bs ? '勾選批次的' : '') + '可請款 ' + fmtN(x.selU) + ' ' + u };
+  if (x.limited && over > x.exLeft + 0.001) return { sum: sum, v: v, err: '超出合約數量 ' + fmtN(baR(over - x.exLeft)) + ' ' + u + '，請改分配到其他項次；超出的要等合約新增' };
+  return { sum: sum, v: v };
+}
+/** 把各項次填的數量，依進場先後分到勾選的批次 → [{it, take, al}] */
+function baPlan(x) {
+  const c = baCheck(x), need = c.v.slice(), out = []; if (c.err) return out;
+  x.sel.forEach(it => { let room = baLim(it), al = {}, take = 0; x.rows.forEach((r, i) => { const t = baR(Math.min(room, need[i])); if (t > 0) { al[r.no] = t; need[i] = baR(need[i] - t); room = baR(room - t); take = baR(take + t); } }); if (take > 0) out.push({ it: it, take: take, al: al }); });
+  return out;
+}
+const baTake = (it, take) => { const full = take >= it.remU - 0.005; return full ? it.rem : Math.min(it.rem, Math.round((it.W ? take / it.tot * num(it.b.數量) : take / useFactor(it.m)) * 10000) / 10000); };   // 換回庫存單位
+
+PAGES.billing = function () {
+  const tab = UI.wbT === 'done' ? 'done' : 'todo', H = baHist();
+  return '<div class="card"><div class="row"><h2 style="margin:0">請款申請</h2></div>' +
+    '<div class="tabs" style="margin:10px 0 0"><button class="' + (tab === 'todo' ? 'on' : '') + '" onclick="UI.wbT=\'\';render()">申請請款</button><button class="' + (tab === 'done' ? 'on' : '') + '" onclick="UI.wbT=\'done\';render()">已請款 ' + H.length + ' 次</button></div>' +
+    (tab === 'done' ? '</div>' + baDoneHtml(H) : baTodoHtml());
+};
+function baCard(kind, x) {
+  const u = esc(x.u), mats = x.bs ? uniq(x.bs.map(y => label(y.m))) : [], full = x.limited && x.room <= 0.001;
+  return '<div class="wbg" data-k="' + kind + '|' + esc(x.key) + '"><div class="row"><b>' + esc(qName(x.nos)) + '</b><span class="sp"></span><span class="small">合約還能請 <b style="font-size:16px;color:' + (full ? 'var(--bad)' : '#127a43') + '">' + (x.limited ? fmtN(x.room) + ' ' + u : '依實際施工') + '</b></span></div>' +
+    '<div class="small muted">' + (x.bs ? esc(mats.join('、')) + '　自檢完成、未請款 ' + fmtN(x.avail) + ' ' + u : '查驗完成 ' + fmtN(x.pass) + '，已請款 ' + fmtN(x.done) + '，未請款 ' + fmtN(x.has) + ' ' + u + '　' + esc(x.places.join('、'))) + '</div>' +
+    x.rows.map(r => '<div class="wbl"><label for="' + esc(r.k.replace('|', '_')) + '" style="margin:0"><b>第 ' + esc(r.no) + ' 項</b> <span class="small muted">' + (r.c ? '合約 ' + fmtN(r.c) + '，已請 ' + fmtN(r.b) + '，<b style="color:var(--ink)">還能請 ' + fmtN(r.left) + '</b>' : (x.limited ? '<span style="color:var(--bad)">合約數量未填，請先到合約項次補上</span>' : '已請 ' + fmtN(r.b))) + '</span></label><span class="row" style="flex-wrap:nowrap"><input class="inp" id="' + esc(r.k.replace('|', '_')) + '" type="number" min="0" step="any" inputmode="decimal" style="width:120px;text-align:right" value="' + esc(baVal(r)) + '" oninput="BA.v[\'' + esc(r.k) + '\']=this.value;baSync()"><span class="small" style="min-width:26px">' + u + '</span></span></div>').join('') +
+    (x.bs ? '<div class="wbb">' + (x.bs.length > 2 ? '<div class="row" style="gap:6px"><button class="btn sm" onclick="baAll(\'' + esc(x.key) + '\',true)">全選</button><button class="btn sm" onclick="baAll(\'' + esc(x.key) + '\',false)">全不選</button></div>' : '') + x.bs.map(y => '<div class="row" style="gap:4px 10px"><label class="chk" style="margin:0;flex:1 1 260px"><input type="checkbox"' + (BA.off.has(y.b.批次ID) ? '' : ' checked') + ' onchange="baBatch(\'' + y.b.批次ID + '\',this.checked,\'' + esc(x.key) + '\')"><span class="small">進場 ' + esc(y.b.進場日期.slice(5).replace('-', '/')) + (mats.length > 1 ? '　' + esc(label(y.m)) : '') + '　剩 ' + fmtN(y.remU) + ' ' + u + (x.u !== y.m.單位 ? '（' + fmtN(y.rem) + ' ' + esc(y.m.單位) + '）' : '') + '</span><span class="small bt" data-b="' + y.b.批次ID + '"></span></label>' + (x.bs.length > 1 && !BA.off.has(y.b.批次ID) ? '<span class="small row" style="flex-wrap:nowrap;gap:6px">這批請 <input class="inp" type="number" min="0" step="any" inputmode="decimal" aria-label="這批請款數量" data-q="' + y.b.批次ID + '" style="width:100px;text-align:right;padding:4px 8px;min-height:0" placeholder="全部" value="' + esc((BA.q || {})[y.b.批次ID] || '') + '" onchange="baPart(\'' + y.b.批次ID + '\',this.value,' + y.remU + ',\'' + esc(x.key) + '\')">' + u + '</span>' : '') + '</div>').join('') + '</div>' : '') +
+    '<div class="small er"></div></div>';
+}
+function baTodoHtml() {
+  const M = matGroups(), W = wbGroups(), ma = M.gs.filter(x => x.ok && x.avail > 0.01 && x.room > 0.001), wa = W.filter(x => x.avail > 0.01), O = baOut(M, W);
+  const flow = W.filter(x => x.ok && x.flow > 0.01);
+  return '<p class="small muted" style="margin:10px 0 0">只列「已完成」的項目，並以各合約項次的數量為上限。數量已依項次順序預填，可以改；沒請完的會留在這裡，下次再勾選。</p>' +
+    '<div class="grid2"><div><label for="wbD">請款日期</label><input type="date" class="inp" id="wbD" max="' + today() + '" value="' + esc(UI.wbD || today()) + '" onchange="UI.wbD=this.value"></div><div><label for="wbN">請款單號或期數（選填）</label><input class="inp" id="wbN" value="' + esc(UI.wbN || '') + '" oninput="UI.wbN=this.value"></div></div>' +
+    '<div class="row end" style="margin-top:12px"><button class="btn" onclick="BA={off:new Set(),v:{}};render()">恢復預填</button><button class="btn" onclick="baExportDraft()">匯出請款清單</button><button class="btn pri" id="wbB" onclick="baDo()">標記已請款</button></div></div>' +
+    '<div class="card"><h2 style="margin-top:0">材料 <span class="small muted" style="font-weight:400">' + ma.length + ' 組可申請</span></h2>' + (ma.map(x => baCard('m', x)).join('') || '<div class="empty">目前沒有可請款的材料</div>') + '</div>' +
+    '<div class="card"><h2 style="margin-top:0">施工 <span class="small muted" style="font-weight:400">' + wa.length + ' 組可申請</span></h2>' + (wa.map(x => baCard('w', x)).join('') || '<div class="empty">目前沒有可請款的施工項目。<br><span class="small">「品質管理 → 施工查驗」走到「已完成」後才會出現。</span></div>') +
+    (flow.length ? '<div class="small muted" style="margin-top:12px">查驗還在進行：' + flow.map(x => '第 ' + esc(x.nos.join('、')) + ' 項 ' + fmtN(x.flow) + ' ' + esc(x.u)).join('；') + '</div>' : '') + '</div>' +
+    (O.length ? '<div class="card"><h2 style="margin-top:0">現在不能請款 <span class="small muted" style="font-weight:400">' + O.length + ' 筆</span></h2><p class="small muted" style="margin:-6px 0 8px">已完成，但不在合約範圍或超過合約數量。匯出清單時會放在「待合約新增」工作表。合約新增後，到「合約項次」更新狀態或數量就能請款。</p><div class="tbl"><table><tbody>' +
+      O.map(o => '<tr><td style="white-space:nowrap" class="small">' + o.t + '</td><td>' + esc(o.name) + ' <span class="muted small">' + esc(o.spec) + '</span></td><td class="num"><b>' + fmtN(o.q) + ' ' + esc(o.u) + '</b></td><td class="small">' + esc(o.why) + '</td></tr>').join('') + '</tbody></table></div></div>' : '');
+}
+/** 不能請款的：沒有項次、狀態不是正式、超過合約數量（合約已請滿後仍有剩） */
+function baOut(M, W) {
+  const o = [], st = x => ctItem(x.nos[0]).狀態, no = x => '第 ' + x.nos.join('、') + ' 項';
+  const byMat = (x, q, why) => { const g = {}; x.bs.forEach(y => { const k = y.m.物料ID; (g[k] = g[k] || { m: y.m, q: 0 }).q += y.remU; }); Object.keys(g).forEach(k => o.push({ t: '材料', cat: grp(g[k].m), name: g[k].m.名稱, spec: g[k].m.規格, q: baR(q == null ? g[k].q : Math.min(q, g[k].q)), u: x.u, why: why })); };
+  M.gs.forEach(x => { if (!(x.avail > 0.01)) return; if (!x.ok) byMat(x, null, no(x) + '：' + st(x)); else if (x.limited && x.avail > x.room + 0.01 && x.u === 'kg') { const P = {}; baPlan(x).forEach(p => { P[p.it.b.批次ID] = p.take; }); x.bs.forEach(y => { const l = baR(y.remU - (P[y.b.批次ID] || 0)); if (l > 0.01) o.push({ t: '材料', cat: grp(y.m), name: y.m.名稱, spec: [y.m.規格, '進場 ' + y.b.進場日期].filter(Boolean).join('　'), q: l, u: 'kg', why: no(x) + '：超過合約數量' }); }); } else if (x.limited && x.avail > x.room + 0.01) o.push({ t: '材料', cat: grp(x.bs[0].m), name: x.bs[0].m.名稱, spec: x.bs[0].m.規格, q: baR(x.avail - x.room), u: x.u, why: no(x) + '：超過合約數量' }); });
+  M.no.forEach(x => o.push({ t: '材料', cat: grp(x.m), name: x.m.名稱, spec: x.m.規格, q: baR(x.bs.reduce((a, y) => a + y.remU, 0)), u: x.W ? 'kg' : useUnit(x.m), why: '沒有對應的合約項次' }));
+  W.forEach(x => { if (!(x.has > 0.01)) return; const e = { t: '施工', cat: '', name: qName(x.nos), spec: x.places.join('、'), u: x.u }; if (!x.ok) o.push(Object.assign(e, { q: x.has, why: no(x) + '：' + st(x) })); else if (x.limited && x.has > x.room + 0.01) o.push(Object.assign(e, { q: baR(x.has - x.room), why: no(x) + '：超過合約數量' })); });
+  return o;
+}
+/** 填寫時即時更新：每批本次請多少、剩多少、錯誤提示 */
+function baSync() {
+  const M = {}, W = {}; matGroups().gs.forEach(x => { M['m|' + x.key] = x; }); wbGroups().forEach(x => { W['w|' + x.key] = x; });
+  $$('.wbg').forEach(d => { const x = M[d.dataset.k] || W[d.dataset.k]; if (!x) return; const c = baCheck(x), e = d.querySelector('.er');
+    e.style.color = c.err ? 'var(--bad)' : ''; e.textContent = c.err || '本次合計 ' + fmtN(c.sum) + ' ' + x.u + (x.selU - c.sum > 0.01 ? '，未請 ' + fmtN(baR(x.selU - c.sum)) + ' 留待下次' : '');
+    if (x.bs) { const P = {}; baPlan(x).forEach(p => { P[p.it.b.批次ID] = p.take; }); x.bs.forEach(y => { const s = d.querySelector('[data-b="' + y.b.批次ID + '"]'), t = P[y.b.批次ID] || 0, l = baR(y.remU - t); if (s) s.innerHTML = c.err ? '' : t ? '→ 本次 <b>' + fmtN(t) + '</b>' + (l > 0.01 ? '，<span style="color:#8a5a00">本批剩 ' + fmtN(l) + ' 未請</span>' : '') : '<span class="muted">→ 這次不請</span>'; }); } });
+}
+AFTER.billing = () => { if (UI.wbT !== 'done') baSync(); };
+/** 勾選或取消批次：這組的數量重新預填 */
+function baBatch(id, on, key) { on ? BA.off.delete(id) : BA.off.add(id); key.split(',').forEach(n => { delete BA.v['m|' + n]; }); render(); }
+/** 這批只請一部分；空白＝全部 */
+function baPart(id, v, max, key) { if (v !== '' && !(num(v) > 0)) { toast('請填大於 0 的數量；不請的話請取消勾選', 'err'); v = ''; } if (num(v) > max) { toast('這批只剩 ' + fmtN(max) + ' 可請', 'err'); v = ''; } BA.q = BA.q || {}; BA.q[id] = v; key.split(',').forEach(n => { delete BA.v['m|' + n]; }); render(); }
+function baAll(key, on) { const x = matGroups().gs.find(g => g.key === key); if (!x) return; x.bs.forEach(y => { on ? BA.off.delete(y.b.批次ID) : BA.off.add(y.b.批次ID); }); key.split(',').forEach(n => { delete BA.v['m|' + n]; }); render(); }
+/** 蒐集本次申請；有錯誤回傳 err */
+function baCollect() {
+  const M = matGroups().gs.filter(x => x.ok && x.avail > 0.01 && x.room > 0.001), W = wbGroups().filter(x => x.avail > 0.01), R = { mats: [], work: [], M: M, W: W, err: '' };
+  M.concat(W).forEach(x => { const c = baCheck(x); if (c.err && !R.err) R.err = '第 ' + x.nos.join('、') + ' 項（' + (x.bs ? '材料' : '施工') + '）：' + c.err; });
+  if (R.err) return R;
+  M.forEach(x => baPlan(x).forEach(p => R.mats.push({ x: x, it: p.it, take: p.take, al: p.al })));
+  W.forEach(x => { const c = baCheck(x); x.rows.forEach((r, i) => { if (c.v[i] > 0) R.work.push({ x: x, no: r.no, q: c.v[i] }); }); });
+  return R;
+}
+async function baDo() {
+  const R = baCollect(), date = $('#wbD').value, no = $('#wbN').value.trim();
+  if (R.err) return toast(R.err, 'err'); if (!R.mats.length && !R.work.length) return toast('請填本次請款數量', 'err'); if (!date || date > today()) return toast('請款日期不正確', 'err');
+  const S = {}, add = (t, n, q) => { const k = t + '|' + n; S[k] = baR((S[k] || 0) + q); }; R.mats.forEach(p => Object.keys(p.al).forEach(n => add('材料', n, p.al[n]))); R.work.forEach(w => add('施工', w.no, w.q));
+  const lefts = R.mats.filter(p => p.it.remU - p.take > 0.01);
+  if (!(await ask('標記這次請款？', { html: '<div class="tbl" style="max-height:50vh;overflow:auto"><table class="small"><tbody>' + Object.keys(S).map(k => { const a = k.split('|'); return '<tr><td>' + a[0] + '</td><td class="num"><b>' + esc(a[1]) + '</b></td><td>' + esc(ctName(ctItem(a[1]))) + '</td><td class="num">' + fmtN(S[k]) + ' ' + esc(ctItem(a[1]).單位) + '</td></tr>'; }).join('') + '</tbody></table></div>' + (lefts.length ? '<p class="small muted">有 ' + lefts.length + ' 批沒請完，剩餘數量會留到下次。</p>' : ''), ok: '確定請款' }))) return;
+  const b = $('#wbB'); if (b) b.disabled = true;
+  try {
+    const d = await call('billApply', { date: date, no: no, mats: R.mats.map(p => ({ batchId: p.it.b.批次ID, qty: baTake(p.it, p.take), uq: p.take, al: p.al })), work: R.work.map(w => ({ no: w.no, qty: w.q })) });
+    BA = { off: new Set(), v: {} }; UI.wbN = ''; UI.wbT = 'done'; setData(d.__boot); window.scrollTo(0, 0); toast('已標記請款；可在這裡匯出請款清單');
+  } catch (e) { toast(e.message, 'err'); if ($('#wbB')) $('#wbB').disabled = false; }
+}
+/* --- 已請款：同日期同單號算一次申請 --- */
+function baHist() {
+  const o = {}, at = (d, n) => o[d + '|' + n] = o[d + '|' + n] || { date: d, no: n, mats: [], work: [] };
+  allTrackedBatches().forEach(({ m, b }) => billsOf(b).forEach(x => at(String(x.date), x.no || '').mats.push({ m: m, b: b, x: x, u: billU(m, x) })));
+  (D.workBills || []).forEach(r => at(r.請款日期, r.請款單號).work.push(r));
+  return Object.keys(o).map(k => o[k]).sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(a.no, 'zh-Hant', { numeric: true }));
+}
+function baDoneHtml(H) {
+  const sel = UI.wbSel || (UI.wbSel = new Set()), iv = x => String(x.ivDate || x.開票日期 || '').trim();
+  if (!H.length) return '<div class="card empty">還沒有請款紀錄</div>';
+  const cb = (k, done) => done ? '' : '<input type="checkbox" aria-label="選取" style="width:18px;height:18px"' + (sel.has(k) ? ' checked' : '') + ' onchange="this.checked?UI.wbSel.add(\'' + k + '\'):UI.wbSel.delete(\'' + k + '\');render()">';
+  const tail = (d, n, k) => '<td>' + (d ? '<span class="chip ok">已開發票</span><div class="small muted">' + esc([d, n].filter(Boolean).join('・')) + '</div>' : '<span class="chip">未開票</span>') + '</td><td>' + (d ? '' : '<button class="btn sm" onclick="baUndo(\'' + k + '\')">取消</button>') + '</td></tr>';
+  return '<div class="card"><div class="row"><span class="small muted">已開發票的不能取消。尚未開票的可勾選後標記。</span><span class="sp"></span><button class="btn pri sm"' + (sel.size ? '' : ' disabled') + ' onclick="baInv()">標記已開發票（' + sel.size + '）</button></div></div>' +
+    H.map((h, i) => '<div class="card"><div class="row"><h2 style="margin:0">' + esc(h.date) + '　' + esc(h.no || '（未填單號）') + '</h2><span class="sp"></span><button class="btn sm" onclick="baExportHist(' + i + ')">匯出請款清單</button></div><div class="tbl" style="margin-top:8px"><table><thead><tr><th style="width:34px"></th><th>類別</th><th>項目</th><th>合約項次</th><th class="num">請款數量</th><th>發票</th><th></th></tr></thead><tbody>' +
+      h.mats.map(r => { const k = 'm|' + r.b.批次ID + '|' + r.x.id, u = isW(r.m) ? 'kg' : useUnit(r.m); return '<tr><td>' + cb(k, iv(r.x)) + '</td><td>材料</td><td>' + esc(label(r.m)) + '<div class="small muted">進場 ' + esc(r.b.進場日期) + '</div></td><td class="small">' + (r.x.al ? Object.keys(r.x.al).sort(ctCmp).map(n => '第 ' + esc(n) + ' 項 ' + fmtN(r.x.al[n])).join('<br>') : '<span class="muted">未拆項次</span>') + '</td><td class="num"><b>' + fmtN(baR(r.u)) + ' ' + esc(u) + '</b></td>' + tail(iv(r.x), r.x.ivNo, k); }).join('') +
+      h.work.slice().sort((a, b) => ctCmp(a.項次, b.項次)).map(r => { const c = ctItem(r.項次), k = 'w|' + r.紀錄ID; return '<tr><td>' + cb(k, iv(r)) + '</td><td>施工</td><td>' + esc(c ? ctName(c) : '') + '</td><td class="small">第 ' + esc(r.項次) + ' 項</td><td class="num"><b>' + fmtN(r.數量) + ' ' + esc(c ? c.單位 : '') + '</b></td>' + tail(iv(r), r.發票號碼, k); }).join('') + '</tbody></table></div></div>').join('');
+}
+async function baUndo(k) {
+  if (!(await ask('取消這筆請款？', { msg: '數量會回到「申請請款」。', ok: '取消請款' }))) return; const a = k.split('|'); (UI.wbSel || new Set()).delete(k);
+  try { if (a[0] === 'm') await run('unbillMat', { batchId: a[1], id: a[2] }); else await run('unbillWork', { id: a[1] }); toast('已取消請款'); } catch (e) { }
+}
+function baInv() {
+  openModal('<h2>標記已開發票</h2><p class="muted small">共 ' + UI.wbSel.size + ' 筆。<b style="color:var(--bad)">標記後就不能取消請款，也無法還原。</b></p><label for="wiD">開票日期</label><input type="date" class="inp" id="wiD" value="' + today() + '" max="' + today() + '"><label for="wiN">發票號碼（選填）</label><input class="inp" id="wiN"><div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" onclick="baInvDo()">確定已開發票</button></div>');
+}
+async function baInvDo() {
+  const date = $('#wiD').value, no = $('#wiN').value.trim(), by = {}, w = []; if (!date || date > today()) return toast('開票日期不正確', 'err');
+  UI.wbSel.forEach(k => { const a = k.split('|'); if (a[0] === 'm') (by[a[1]] = by[a[1]] || []).push(a[2]); else w.push(a[1]); });
+  try { if (Object.keys(by).length) await run('invoiceMat', { list: Object.keys(by).map(b => ({ batchId: b, ids: by[b] })), date: date, no: no }); if (w.length) await run('invoiceWork', { ids: w, date: date, no: no }); UI.wbSel = new Set(); closeModal(); render(); toast('已標記開發票'); } catch (e) { }
+}
+/* --- 匯出請款清單：工作表 1＝請款項目列表（材料、施工），工作表 2＝待合約新增 --- */
+/** 一列：{no, cat, name, spec, at, q, u, c 合約, cum 累計（含本次）, note} */
+function baSheets(title, mats, work, out) {
+  const row = (k, ht, cs) => '<row r="' + k + '" ht="' + ht + '" customHeight="1">' + cs + '</row>', L = 'ABCDEFGHIJKL';
+  const build = (heads, W, blocks) => { let x = '', k = 1; const n = heads.length, mg = [];
+    const line = (vals, s, ht) => { x += row(k, ht, vals.map((v, i) => dlC(L[i] + k, s[i], v)).join('')); k++; };
+    x += row(k, 26, dlC('A1', 57, 'DA-A057 達昌　' + title)); k++;
+    blocks.forEach(b => { x += row(k, 24, dlC('A' + k, 57, b.t)); k++; line(b.h || heads, heads.map(() => 'BD'), 22);
+      if (!b.rows.length) { line(['無'].concat(Array(n - 1).fill('')), heads.map(() => 2), 22); } b.rows.forEach(r => line(r, b.s, 30)); x += row(k, 10, ''); k++; });
+    x = x.replace(/s="(WE|BD|NM)"/g, (m, t) => 's="' + DL_XF[t] + '"');
+    return { last: k - 1, titles: '$1:$1', cols: L[n - 1], xml: DL_NS + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>' + W.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols><sheetData>' + x + '</sheetData><printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>第 &amp;P 頁，共 &amp;N 頁</oddFooter></headerFooter></worksheet>' }; };
+  const nz = n => /^\d+$/.test(n) ? Number(n) : n, f = (r, i) => [i + 1, nz(r.no), r.cat, r.name, r.spec, r.at, baR(r.q), r.u, r.c === '' ? '' : baR(r.c), baR(r.cum), r.c === '' ? '' : Math.max(0, baR(r.c - r.cum)), r.note];
+  const H = at => ['序號', '合約項次', '項目', '名稱', '規格', at, '本次請款', '單位', '合約數量', '累計請款', '合約還能請', '備註'], s = [2, 2, 'NM', 'NM', 'NM', 2, 'BD', 2, 2, 2, 2, 'NM'];
+  return [{ name: '請款項目列表', sheet: build(H('進場'), [6, 9, 15, 34, 22, 13, 12, 6, 12, 12, 12, 34], [{ t: '材料請款項目', h: H('進場日期'), rows: mats.map(f), s: s }, { t: '施工請款項目', h: H('施工區域'), rows: work.map(f), s: s }]) },
+    { name: '待合約新增', sheet: build(['序號', '類別', '項目', '名稱', '規格／施工區域', '數量', '單位', '原因'], [6, 8, 16, 38, 30, 13, 7, 34], [{ t: '已完成、但不在合約範圍或超過合約數量（本次不請款）', rows: out.map((o, i) => [i + 1, o.t, o.cat, o.name, o.spec, baR(o.q), o.u, o.why]), s: [2, 2, 'NM', 'NM', 'NM', 'BD', 2, 'NM'] }]) }];
+}
+const baShort = p => p.map(x => x.replace(/管理大樓|變電站|電氣機房/g, '')).join('、');
+function baExportDraft() {
+  const R = baCollect(); if (R.err) return toast(R.err, 'err'); if (!R.mats.length && !R.work.length) return toast('請填本次請款數量', 'err');
+  const cum = {}; R.M.forEach(x => x.rows.forEach(r => { cum['m|' + r.no] = r.b; })); R.W.forEach(x => x.rows.forEach(r => { cum['w|' + r.no] = r.b; }));
+  R.mats.forEach(p => Object.keys(p.al).forEach(n => { cum['m|' + n] += p.al[n]; })); R.work.forEach(w => { cum['w|' + w.no] += w.q; });
+  const q = n => ctItem(n).合約數量 === '' ? '' : num(ctItem(n).合約數量), mats = [], left = (p, first) => { const l = baR(p.it.remU - p.take); return first && l > 0.01 ? '本批剩 ' + fmtN(l) + ' ' + p.x.u + ' 未請款' : ''; };
+  R.mats.forEach(p => Object.keys(p.al).sort(ctCmp).forEach((n, i, a) => mats.push({ no: n, cat: grp(p.it.m), name: p.it.m.名稱, spec: p.it.m.規格, at: p.it.b.進場日期, q: p.al[n], u: p.x.u, c: q(n), cum: cum['m|' + n], note: left(p, i === a.length - 1) })));
+  const sel = {}; R.mats.forEach(p => { sel[p.it.b.批次ID] = 1; }); const skip = [].concat(...R.M.map(x => x.bs.filter(y => !sel[y.b.批次ID]).map(y => ({ x: x, y: y }))));
+  const O = baOut(matGroups(), wbGroups()).concat(skip.filter(s => s.x.room > 0.001 && s.x.avail <= s.x.room + 0.01).map(s => ({ t: '材料', cat: grp(s.y.m), name: s.y.m.名稱, spec: s.y.m.規格 + '　進場 ' + s.y.b.進場日期, q: s.y.remU, u: s.x.u, why: '本次未勾選，留待下次' })));
+  const work = R.work.map(w => ({ no: w.no, cat: '', name: ctName(ctItem(w.no)).replace(/^產品，/, ''), spec: '', at: baShort(w.x.places), q: w.q, u: w.x.u, c: q(w.no), cum: cum['w|' + w.no], note: (l => l > 0.01 && w.no === R.work.filter(y => y.x === w.x).slice(-1)[0].no ? '查驗完成剩 ' + fmtN(l) + ' ' + w.x.u + ' 未請款' : '')(baR(w.x.has - baCheck(w.x).sum)) }));
+  dlDownload(baSheets('請款清單（申請前）　' + ($('#wbD').value || today()) + '　' + ($('#wbN').value.trim()), mats, work, O), '請款清單_' + ($('#wbD').value || today()) + (($('#wbN').value.trim() && '_' + $('#wbN').value.trim().replace(/[\\/:*?"<>|]/g, '')) || '') + '_申請前');
+}
+function baExportHist(i) {
+  const H = baHist(), h = H[i], upto = H.slice(i), cum = {}, q = n => ctItem(n) && ctItem(n).合約數量 !== '' ? num(ctItem(n).合約數量) : '';
+  // 截至這次的累計（較早的申請都算；沒拆項次的早期請款依項次順序補滿）
+  upto.slice().reverse().forEach(o => { o.mats.forEach(r => { const al = r.x.al || (r._al = (() => { const nos = isW(r.m) ? (D.contracts || []).filter(c => c.對應大項目 === WCAT).map(c => c.項次) : qGroup(matNos(r.m)), a = {}; let l = r.u; nos.forEach((n, j) => { const t = j === nos.length - 1 ? l : Math.min(l, Math.max(0, num(q(n)) - (cum['m|' + n] || 0))); if (t > 0) a[n] = baR(t); l -= t; }); return a; })()); Object.keys(al).forEach(n => { cum['m|' + n] = (cum['m|' + n] || 0) + num(al[n]); }); }); o.work.forEach(r => { cum['w|' + r.項次] = (cum['w|' + r.項次] || 0) + num(r.數量); }); });
+  const mats = []; h.mats.forEach(r => { const al = r.x.al || r._al, u = isW(r.m) ? 'kg' : useUnit(r.m), tot = isW(r.m) ? weightOf(r.m, r.b.數量) || 0 : num(r.b.數量) * useFactor(r.m), l = remQty(r.b) > 0 ? baR(tot - billsOf(r.b).reduce((a, x) => a + billU(r.m, x), 0)) : 0, ns = Object.keys(al).sort(ctCmp); ns.forEach((n, j) => mats.push({ no: n, cat: grp(r.m), name: r.m.名稱, spec: r.m.規格, at: r.b.進場日期, q: al[n], u: u, c: q(n), cum: cum['m|' + n], note: [r.x.al ? '' : '原請款未拆項次', j === ns.length - 1 && l > 0.01 ? '本批剩 ' + fmtN(l) + ' ' + u + ' 未請款' : ''].filter(Boolean).join('；') })); });
+  const pl = n => { const g = wbGroups().find(x => x.nos.indexOf(n) >= 0); return g ? baShort(g.places) : ''; };
+  const work = h.work.slice().sort((a, b) => ctCmp(a.項次, b.項次)).map(r => ({ no: r.項次, cat: '', name: ctItem(r.項次) ? ctName(ctItem(r.項次)).replace(/^產品，/, '') : '', spec: '', at: pl(r.項次), q: num(r.數量), u: (ctItem(r.項次) || {}).單位 || '', c: q(r.項次), cum: cum['w|' + r.項次], note: r.備註 }));
+  dlDownload(baSheets('請款清單　' + h.date + '　' + h.no, mats.sort((a, b) => ctCmp(a.no, b.no) || a.at.localeCompare(b.at)), work, baOut(matGroups(), wbGroups())), '請款清單_' + h.date + (h.no ? '_' + h.no.replace(/[\\/:*?"<>|]/g, '') : ''));
 }
 
 /* ########## 模組｜設定：權限、帳號、清單、施工單位 ########## */
