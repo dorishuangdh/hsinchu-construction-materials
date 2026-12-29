@@ -204,6 +204,11 @@ tr.sub td{background:#fbfcfd}
   #subnav{top:0;padding:8px 16px}
 }
 @media print{#nav,#subnav{display:none!important}#frame{display:block}}
+.dll{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1.1fr) minmax(0,1.2fr) minmax(0,1fr) 40px;gap:6px;margin-bottom:8px;align-items:center}
+.dll .q{display:flex;gap:5px;align-items:center}.dll .q .inp{min-width:0;text-align:right}
+@media(max-width:700px){.dll{grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;padding:8px}.dll>select{grid-column:1/-1}.dll>.btn{grid-column:2;justify-self:end;min-height:40px;min-width:48px}
+  tr.dlr{display:grid;grid-template-columns:1fr 1fr auto;gap:2px 8px;padding:8px 0;border-bottom:1px solid var(--line);align-items:center}tr.dlr td{border:0;padding:2px 0;text-align:left}
+  tr.dlr td:nth-child(4){grid-column:1/-1;grid-row:2}tr.dlr td:nth-child(6){grid-column:2/-1;justify-self:end}}
 </style>
 </head>
 <body>
@@ -248,7 +253,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-29.2';   // 前端版本
+const APP_VER = '2026-12-29.3';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -575,7 +580,7 @@ const isAdmin = () => !!(D.me && D.me.角色 === '管理員');
 const AREAS = [
   { id: 'overview', name: '總覽', pages: ['todo', 'analysis'] },
   { id: 'material', name: '材料管理', pages: ['stock', 'material', 'purchase', 'receive', 'issue', 'inspect', 'review', 'log'] },
-  { id: 'works', name: '工程管理', pages: ['progress', 'record'] },
+  { id: 'works', name: '工程管理', pages: ['progress', 'daily', 'record'] },
   { id: 'quality', name: '品質管理', pages: [] },
   { id: 'contract', name: '合約與請款', pages: ['contract'] },
   { id: 'settings', name: '設定', pages: ['settings'] }
@@ -3502,6 +3507,22 @@ function progTop(overall, groups) {
     (over ? '<div class="kpi bad"><span>超出合約數量</span><b>' + over + '</b><small>項，請確認</small></div>' : '') + '</div></div>' +
     '';   // 「進度最落後的項目」先不呈現
 }
+/** 同一種材料對應多個合約項次：列出各項次的合約數量，施工量合併計算 */
+function ctBreak(m) {
+  const ns = uniq([].concat(...ctMem(m).map(matNos))).sort(ctCmp); if (ns.length < 2) return '';
+  return '<div class="small muted">' + ns.map(n => { const r = ctItem(n); return '第 ' + esc(n) + ' 項 ' + (r.合約數量 === '' ? '—' : fmtN(r.合約數量)); }).join('＋') + ' ' + esc(ctItem(ns[0]).單位) + '，施工量合併計算</div>';
+}
+/** 沒有對應物料的合約項次（僅工資、技術服務、尚未對應物料）：累計施工數量來自施工日報 */
+function progManual() {
+  const rows = (D.contracts || []).filter(ctManual).sort((a, b) => ctCmp(a.項次, b.項次)); if (!rows.length || !D.dailyItems) return '';
+  const S = {}; D.dailyItems.forEach(x => { S[x.項次] = (S[x.項次] || 0) + num(x.數量); });
+  const tr = r => { const s = S[r.項次] || 0, q = num(r.合約數量), over = q > 0 && s > q + 1e-9;
+    return '<tr><td class="num"><b>' + esc(r.項次) + '</b></td><td>' + esc(ctName(r)) + (r.狀態 === '待確認' ? ' <span class="chip bad">待確認</span>' : '') + '</td><td class="num">' + (q ? fmtN(q) + ' ' + esc(r.單位) : '<span class="muted">—</span>') + '</td><td class="num"' + (over ? ' style="color:var(--bad)"' : '') + '><b>' + fmtN(s) + ' ' + esc(r.單位) + '</b>' + (over ? '<br><span class="small">超出合約</span>' : '') + '</td></tr>'; };
+  const T = a => '<div class="tbl"><table><thead><tr><th class="num">項次</th><th>合約名稱</th><th class="num">合約數量</th><th class="num">累計已施工</th></tr></thead><tbody>' + a.map(tr).join('') + '</tbody></table></div>';
+  const show = rows.filter(r => r.計價類型 === '僅工資' || S[r.項次]), rest = rows.filter(r => show.indexOf(r) < 0);
+  return '<div class="card"><h2 style="margin-top:0">僅工資與其他項次</h2><p class="small muted" style="margin:-6px 0 10px">沒有對應物料的合約項次，數量來自施工日報，直接列累計。</p>' + (show.length ? T(show) : '') +
+    (rest.length ? '<details style="margin-top:10px"><summary>其他還沒有施工數量、也沒有對應物料的項次（' + rest.length + '）</summary>' + T(rest) + '</details>' : '') + '</div>';
+}
 PAGES.progress = function () {
   const cats = catsOrdered().filter(c => c !== SHARED);
   const inCat = c => matsSorted(m => grp(m) === c && typeOf(m) === '主材');   // 施工進度只看主材
@@ -3535,13 +3556,13 @@ PAGES.progress = function () {
     return '<tr style="background:#f7f9fc"><td style="padding-left:22px"><span class="muted">└</span> ' + esc(label(x)) + (woChip(x) ? ' ' + woChip(x) : '') + '</td><td class="num muted">共用</td><td class="num"' + (woQty(x) ? ' title="' + esc(woTip(x)) + '"' : '') + '>' + (woQty(x) ? fmtN(woQty(x)) + ' ' + ux : '<span class="muted">—</span>') + '</td><td class="num">' + fmtN(arrivedOf(x)) + ' ' + ux + '</td><td class="num">' + fmtN(builtOf(x.物料ID)) + ' ' + ux + '</td><td class="num muted">—</td><td></td>' + (canSet ? '<td></td>' : '') + '</tr>'; }).join('');
   const row = m => { const P = progOf(m), u = esc(useUnit(m));
     if (P.n > 1) { const cn = contractOf(m), full = fullInP(P);
-      return '<tr><td><b>' + esc(cn) + '</b> <span class="chip pri" title="這些物料引用同一個合約名稱，合約數量共用同一個數值">共用合約 ' + P.n + ' 項物料</span></td>' +
+      return '<tr><td><b>' + esc(cn) + '</b> <span class="chip pri" title="這些物料引用同一個合約名稱，合約數量共用同一個數值">共用合約 ' + P.n + ' 項物料</span>' + ctBreak(m) + '</td>' +
         '<td class="num"' + (full ? fullStyle : '') + '>' + (P.c ? fmtN(P.c) + ' ' + u : '<span class="muted">未設定</span>') + '</td><td class="num">' + (P.w ? fmtN(P.w) + ' ' + u : '<span class="muted">—</span>') + '</td><td class="num"' + (full ? fullStyle : '') + '><b>' + fmtN(P.arr) + ' ' + u + '</b></td><td class="num"><b>' + fmtN(P.b) + ' ' + u + '</b></td>' +
         '<td class="num">' + (P.t ? (P.t - P.b >= 0 ? fmtN(P.t - P.b) + ' ' + u : '<span style="color:var(--bad)">超出 ' + fmtN(P.b - P.t) + ' ' + u + '</span>') : '—') + '</td>' +
         '<td style="min-width:220px"><div class="row" style="flex-wrap:nowrap;gap:8px"><div style="flex:1">' + progBar(P.p) + '</div><b style="width:56px;text-align:right' + (P.p > 100 ? ';color:var(--bad)' : '') + '">' + pctTxt(P.p) + '</b></div></td>' +
         (canSet ? '<td><button class="btn sm" onclick="setCq(\'' + m.物料ID + '\')">' + (P.c ? '修改' : '設定') + '</button></td>' : '') + '</tr>' + subRows(P); }
     const cn = contractOf(m);   // 施工進度以合約名稱呈現；沒有合約名稱時用物料名稱
-    return '<tr><td>' + (cn ? '<b>' + esc(cn) + '</b><br><span class="muted small">物料：' + esc(label(m)) + '</span>'
+    return '<tr><td>' + (cn ? '<b>' + esc(cn) + '</b><br><span class="muted small">物料：' + esc(label(m)) + '</span>' + ctBreak(m)
         : '<b>' + esc(m.名稱) + '</b>' + (m.規格 ? ' <span class="muted small">' + esc(m.規格) + '</span>' : '') + '<br><span class="chip">' + (String(m.合約項目 || '').trim() === PENDING_CONTRACT ? PENDING_CONTRACT : '未填合約名稱') + '</span>') + (woChip(m) ? '<br>' + woChip(m) : '') +
       (q && isW(m) ? '<br><span class="chip pri">吊管支架依總重計算</span>' : '') + (q ? '<br><span class="small muted">' + esc(catLabel(grp(m))) + '</span>' : '') + '</td>' +
       '<td class="num"' + (fullIn(m) ? fullStyle : '') + '>' + (P.c ? fmtN(P.c) + ' ' + u : '<span class="muted">未設定</span>') + '</td><td class="num" title="' + esc(woTip(m)) + '">' + (P.w ? fmtN(P.w) + ' ' + u : '<span class="muted">—</span>') + '</td><td class="num"' + (fullIn(m) ? fullStyle : '') + '>' + fmtN(arrivedOf(m)) + ' ' + u + '</td><td class="num">' + fmtN(P.b) + ' ' + u + '</td>' +
@@ -3560,13 +3581,13 @@ PAGES.progress = function () {
   const headW = '<thead><tr><th>合約項目</th><th class="num">合約數量</th><th class="num">工聯單數量</th><th class="num">已進場</th><th class="num">已施工</th><th class="num">單位重量</th><th class="num">合約重量</th><th class="num">已施工重量</th><th class="num">佔合約總重</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
   const head = '<thead><tr><th>合約項目</th><th class="num">合約數量</th><th class="num">工聯單數量</th><th class="num">已進場</th><th class="num">已施工</th><th class="num">剩餘</th><th>進度</th>' + (canSet ? '<th></th>' : '') + '</tr></thead>';
   h += '<div class="card"><h2 style="margin-top:0">' + (q ? '搜尋結果' : esc(catLabel(c))) + '</h2>' +
-    (W ? '<div class="pg-all" style="margin:10px 0"><div><div class="small muted">吊管支架總重進度（所有料件換算後加總）</div><div class="pg-big">' + pctTxt(W.p) + '</div>' +
+    (W ? '<div class="pg-all" style="margin:10px 0"><div><div class="small muted">' + (D.contracts || []).filter(r => r.對應大項目 === WCAT).map(r => '合約第 ' + esc(r.項次) + ' 項「' + esc(r.合約名稱) + '」　').join('') + '吊管支架總重進度（所有料件換算後加總）</div><div class="pg-big">' + pctTxt(W.p) + '</div>' +
       '<div class="small">已施工 <b>' + kg(W.bw) + '</b> ／ 合約 <b>' + kg(W.cw) + '</b>' + (W.woW ? ' <span class="muted">（含工聯單 ' + kg(W.woW) + '）</span>' : '') + ' <span class="muted">（系統扣料換算 ' + kg(W.sysW) + ' ＋ 補登 ' + kg(W.alW) + '）</span>' + (W.set ? ' <span class="chip pri">已設定合約總重</span>' : W.cw ? ' <span class="chip">依各料件合約數量加總</span>' : '') + (canSet ? ' <a href="#" onclick="setCatW(\'' + esc(c) + '\');return false">⚙ 設定合約總重量</a>' : '') + '　' + (W.cw - W.bw >= 0 ? '剩餘 ' + kg(W.cw - W.bw) : '<span style="color:var(--bad)">超出 ' + kg(W.bw - W.cw) + '</span>') + '</div>' +
       (W.miss ? '<div class="small" style="color:var(--bad)">有 ' + W.miss + ' 項已設合約數量但缺「單位重量」，未納入總重，請到材料管理補上</div>' : '') + '</div>' + progBar(W.p, true) + '</div>' : '') +
     (withC.length ? '<div class="tbl"><table class="pgt">' + (W ? headW : head) + '<tbody>' + withC.map(W ? rowW : row).join('') + '</tbody></table></div>' : '<div class="empty">' + (ms.length ? '這個大類的材料還沒有設定合約數量' : '沒有材料') + '</div>') +
     (noC.length ? '<details style="margin-top:12px"' + (withC.length ? '' : ' open') + '><summary class="small" style="cursor:pointer">未設定合約數量的材料（' + noC.length + ' 項）' + (canSet ? '— 按「設定」填入合約數量後即可計算進度' : '') + '</summary>' +
       '<div class="tbl"><table class="pgt">' + (W ? headW : head) + '<tbody>' + noC.map(W ? rowW : row).join('') + '</tbody></table></div></details>' : '') + '</div>';
-  return h;
+  return h + (q ? '' : progManual());
 };
 let CW = [];
 function setCatW(cat) {
@@ -3990,19 +4011,238 @@ function recordDetail(m) {
 }
 function toggleSet(set, id) { set.has(id) ? set.delete(id) : set.add(id); render(); }
 
+/* ########## 模組｜施工日報：每天每個施工單位一份、匯出 Excel ########## */
+/* ---------- 施工日報 ---------- */
+let DL = null;        // 編輯中的日報（切到別頁再回來仍在）
+let DL_AUTO = null;   // 自動帶入資料的快取
+const dlUnits = () => (D.units || []).map(u => u.單位).filter(Boolean);
+const dlUnitOf = who => { const w = String(who || '').split('（')[0].trim(); return dlUnits().indexOf(w) >= 0 ? w : ''; };
+const dlWeek = d => '日一二三四五六'.charAt(new Date(d + 'T00:00:00').getDay());
+const r3 = n => Math.round(n * 1000) / 1000;
+/** 由領料／施工地點登記／吊管支架重量補登整理出的施工量，一筆一列（與施工進度同一口徑，加總會相等） */
+function dlAuto() {
+  if (DL_AUTO && DL_AUTO.d === D) return DL_AUTO.rows;
+  const out = [], wno = (D.contracts || []).filter(r => r.對應大項目 === WCAT).map(r => r.項次);
+  expandSlipTxns((D.txns || []).filter(t => t.類型 === '領出')).forEach(t => {
+    if (!t || t._left) return; const m = IX.mat[t.物料ID]; if (!m || typeOf(m) !== '主材') return;
+    const u = usedOf(t, m); if (!(u > 0)) return;
+    const w = String(t.人員 || '').match(/（(.*)）/), o = { date: String(t.時間).slice(0, 10), unit: dlUnitOf(t.人員), m: m, place: String(t.施工地點 || '').trim(), workers: w ? list(w[1]) : [] };
+    if (isW(m)) { const kg = usedWeight(m, u); Object.assign(o, { nos: wno, q: kg || 0, u: 'kg', raw: fmtN(u) + ' ' + useUnit(m), bad: kg == null }); }
+    else Object.assign(o, { nos: matNos(m), q: u, u: useUnit(m) });
+    out.push(o);
+  });
+  (D.walloc || []).forEach(r => out.push({ date: String(r.日期 || r.時間).slice(0, 10), unit: dlUnitOf(r.人員), m: null, name: '吊管支架重量補登', place: String(r.施工地點 || '').trim(), workers: [], nos: wno, q: num(r.重量), u: 'kg' }));
+  DL_AUTO = { d: D, rows: out };
+  return out;
+}
+const dlFind = (date, unit) => (D.dailies || []).find(x => x.日期 === date && x.施工單位 === unit);
+/** 一天一單位的施工量：自動帶入（依項次指定歸到某一項次）＋手填；回傳 {no:{q,places,mats}}, 未對應項次的材料, 缺單位重量的材料 */
+function dlSum(date, unit, pick, lines) {
+  const by = {}, un = {}, miss = {}, add = (no, q, place, name, note) => { const x = by[no] = by[no] || { q: 0, places: [], mats: [], notes: [] }; x.q += q; if (place && x.places.indexOf(place) < 0) x.places.push(place); if (name && x.mats.indexOf(name) < 0) x.mats.push(name); if (note && x.notes.indexOf(note) < 0) x.notes.push(note); };
+  dlAuto().filter(r => r.date === date && r.unit === unit).forEach(r => {
+    const nm = r.m ? label(r.m) : r.name;
+    if (r.bad) miss[nm] = 1;
+    if (!r.nos.length) { const x = un[nm] = un[nm] || { q: 0, u: r.u }; x.q += r.q; return; }
+    const p = r.m && pick && pick[r.m.物料ID]; add(p && r.nos.indexOf(p) >= 0 ? p : r.nos[0], r.q, r.place, nm);
+  });
+  (lines || []).forEach(l => { if (l.no && num(l.qty) > 0) add(String(l.no), num(l.qty), l.place, '', l.note); });
+  return { by: by, un: un, miss: Object.keys(miss) };
+}
+const dlLinesOf = r => (D.dailyItems || []).filter(x => x.日報ID === r.日報ID).map(x => ({ no: x.項次, qty: x.數量, place: x.施工地點, note: x.備註 }));
+const dlSumOf = r => dlSum(r.日期, r.施工單位, pj(r.項次指定) || {}, dlLinesOf(r));
+const dlTxt = S => Object.keys(S.by).sort(ctCmp).map(n => { const r = ctItem(n); return '<span class="chip" title="' + esc(r ? r.合約名稱 : '') + '">' + esc(n) + '：' + fmtN(S.by[n].q) + ' ' + esc(r ? r.單位 : '') + '</span>'; }).join('') +
+  (Object.keys(S.un).length ? '<span class="chip warn">' + Object.keys(S.un).length + ' 項材料沒有項次</span>' : '');
+
+PAGES.daily = function () {
+  if (DL) return dlEditHtml();
+  const mo = UI.dlM || (UI.dlM = today().slice(0, 7)), f = UI.dlU || '', units = dlUnits(), rows = {};
+  const inMo = d => d.slice(0, 7) === mo, auto = dlAuto();
+  auto.forEach(r => { if (inMo(r.date) && r.unit) rows[r.date + '|' + r.unit] = 1; });
+  (D.dailies || []).forEach(r => { if (inMo(r.日期)) rows[r.日期 + '|' + r.施工單位] = r; });
+  const ks = Object.keys(rows).filter(k => !f || k.split('|')[1] === f).sort().reverse(), todo = ks.filter(k => rows[k] === 1).length, no = auto.filter(r => inMo(r.date) && !r.unit);
+  const mos = uniq([today().slice(0, 7), mo].concat(auto.map(r => r.date.slice(0, 7)), (D.dailies || []).map(r => r.日期.slice(0, 7)))).filter(x => /^\d{4}-\d{2}$/.test(x)).sort().reverse();
+  return '<div class="card"><div class="row"><h2 style="margin:0">施工日報</h2><span class="sp"></span><button class="btn" onclick="dlExportMonth()">匯出整月 Excel</button><button class="btn pri" onclick="dlOpen(\'\',\'\')">＋ 新增日報</button></div>' +
+    '<p class="small muted" style="margin:6px 0">每天、每個施工單位一份。有材料的項次由領料與施工地點登記自動帶入；僅工資和沒有對應物料的項次在日報內填寫。</p>' +
+    '<div class="row" style="margin:8px 0"><select class="inp" style="width:auto" aria-label="月份" onchange="UI.dlM=this.value;render()">' + mos.map(x => '<option value="' + x + '"' + (x === mo ? ' selected' : '') + '>' + x.replace('-', ' 年 ') + ' 月</option>').join('') + '</select>' +
+    [''].concat(units).map(u => '<button class="btn sm' + (f === u ? ' pri' : '') + '" onclick="UI.dlU=\'' + esc(u) + '\';render()">' + (u ? esc(u) : '全部單位') + '</button>').join('') + (todo ? '<span class="chip warn">待補 ' + todo + ' 份</span>' : '') + '</div>' +
+    (no.length ? '<details><summary>這個月有 ' + no.length + ' 筆施工紀錄沒有施工單位，不會出現在日報</summary><div class="tbl"><table><tbody>' + no.map(r => '<tr><td class="small">' + esc(r.date) + '</td><td class="small">' + esc(r.m ? label(r.m) : r.name) + '</td><td class="num small">' + fmtN(r.q) + ' ' + esc(r.u) + '</td><td class="small">' + esc(r.place || '—') + '</td></tr>').join('') + '</tbody></table></div></details>' : '') +
+    (ks.length ? '<div class="tbl"><table class="stk"><thead><tr><th>日期</th><th>施工單位</th><th>狀態</th><th>施工數量（項次：數量）</th><th class="num">出工</th><th></th></tr></thead><tbody>' + ks.map(k => {
+      const p = k.split('|'), r = rows[k] === 1 ? null : rows[k], S = r ? dlSumOf(r) : dlSum(p[0], p[1], {}, []), empty = !Object.keys(S.by).length && !Object.keys(S.un).length;
+      const a = "'" + p[0] + "','" + esc(p[1]) + "'";
+      return '<tr class="dlr"><td style="white-space:nowrap"><b>' + esc(p[0].slice(5).replace('-', '/')) + '</b>（' + dlWeek(p[0]) + '）</td><td>' + esc(p[1]) + '</td><td>' + (r ? '<span class="chip ok">已填</span>' : '<span class="chip warn">待補</span>') + '</td><td>' + (empty ? '<span class="muted small">無施作數量</span>' : dlTxt(S)) + '</td><td class="num">' + (r && r.出工人數 !== '' ? esc(r.出工人數) + ' 人' : '—') + '</td>' +
+        '<td style="white-space:nowrap"><button class="btn sm' + (r ? '' : ' pri') + '" onclick="dlOpen(' + a + ')">' + (r ? '開啟' : '補登') + '</button>' + (r ? ' <button class="btn sm" onclick="dlExport(\'' + r.日報ID + '\')">匯出</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
+      : '<div class="empty">這個月還沒有施工紀錄或日報</div>') + '</div>';
+};
+/** 開啟或新增：同日同單位已有日報就直接載入 */
+function dlOpen(date, unit) {
+  date = date || today(); unit = unit || UI.dlU || (dlUnits().indexOf(D.me && D.me.顯示名稱) >= 0 ? D.me.顯示名稱 : dlUnits()[0]) || '';
+  const r = dlFind(date, unit);
+  DL = r ? { id: r.日報ID, rev: r.更新時間, date: date, unit: unit, weather: r.天氣, count: r.出工人數, workers: list(r.施工人員), content: r.施工內容, note: r.備註, pick: pj(r.項次指定) || {}, lines: dlLinesOf(r), dirty: false }
+    : { id: '', rev: '', date: date, unit: unit, weather: '', count: '', workers: dlWorkers(date, unit), content: '', note: '', pick: {}, lines: [], dirty: false };
+  if (!r && DL.workers.length) DL.count = String(DL.workers.length);
+  render(); window.scrollTo(0, 0);
+}
+const dlWorkers = (date, unit) => uniq([].concat(...dlAuto().filter(r => r.date === date && r.unit === unit).map(r => r.workers)));
+function dlSet(k, v) { DL[k] = v; DL.dirty = true; }
+/** 換日期或單位：還沒存過的日報重新帶入當天的施工人員 */
+function dlKey(k, v) {
+  const was = dlWorkers(DL.date, DL.unit).join(), untouched = !DL.id && DL.workers.join() === was;
+  dlSet(k, v); if (k === 'unit' && !untouched) DL.workers = [];
+  if (untouched) { DL.workers = dlWorkers(DL.date, DL.unit); DL.count = DL.workers.length ? String(DL.workers.length) : ''; }
+  DL.pick = {}; render();
+}
+function dlWk(n, on) {
+  const auto = DL.count === '' || num(DL.count) === DL.workers.length;
+  DL.workers = on ? DL.workers.concat(n) : DL.workers.filter(x => x !== n); DL.dirty = true;
+  if (auto) { DL.count = DL.workers.length ? String(DL.workers.length) : ''; $('#dlCnt').value = DL.count; }
+}
+function dlEditHtml() {
+  const S = dlSum(DL.date, DL.unit, DL.pick, []), other = dlFind(DL.date, DL.unit), clash = other && other.日報ID !== DL.id;
+  const u = (D.units || []).find(x => x.單位 === DL.unit), mem = uniq(list(u && u.施工人員).concat(DL.workers)), units = uniq(dlUnits().concat(DL.unit).filter(Boolean));
+  // 自動帶入：同一材料對應多個項次時，可改歸到哪一項
+  const G = {}; dlAuto().filter(r => r.date === DL.date && r.unit === DL.unit).forEach(r => { const k = r.m ? r.m.物料ID : 'w', g = G[k] = G[k] || { r: r, q: 0, places: [], raw: [] }; g.q += r.q; if (r.raw) g.raw.push(r.raw); if (r.place && g.places.indexOf(r.place) < 0) g.places.push(r.place); });
+  const autoRows = Object.keys(G).map(k => { const g = G[k], r = g.r, sel = r.nos.indexOf(DL.pick[k]) >= 0 ? DL.pick[k] : r.nos[0];
+    return '<tr><td>' + (!r.nos.length ? '<span class="chip warn">沒有項次</span>' : r.nos.length > 1 ? '<select class="inp" style="width:auto;padding:5px 26px 5px 8px" aria-label="歸到哪個項次" onchange="DL.pick[\'' + k + '\']=this.value;DL.dirty=true">' + r.nos.map(n => '<option' + (n === sel ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>' : '<b>' + esc(sel) + '</b>') + '</td>' +
+      '<td>' + esc(r.m ? label(r.m) : r.name) + (g.places.length ? '<div class="small muted">' + esc(g.places.join('、')) + '</div>' : '') + '</td><td class="num"><b>' + (r.bad ? '—' : fmtN(g.q) + ' ' + esc(r.u)) + '</b>' + (g.raw.length ? '<div class="small muted">' + esc(g.raw.join('、')) + (r.bad ? '，缺單位重量' : '') + '</div>' : '') + '</td></tr>'; }).join('');
+  return '<div class="card"><div class="row"><button class="btn sm" onclick="dlBack()">← 返回</button><h2 style="margin:0">' + (DL.id ? '施工日報' : '新增施工日報') + '</h2><span class="sp"></span>' + (DL.id ? '<button class="btn sm" onclick="dlExport(\'' + DL.id + '\')">匯出 Excel</button>' : '') + '</div>' +
+    (clash ? '<div class="banner info" style="margin-top:10px">' + esc(DL.date + ' ' + DL.unit) + ' 已經有日報。<button class="btn sm" onclick="dlOpen(\'' + DL.date + '\',\'' + esc(DL.unit) + '\')">開啟那一份</button></div>' : '') +
+    '<div class="grid2"><div><label for="dlDate">日期</label><input class="inp" type="date" id="dlDate" max="' + today() + '" value="' + esc(DL.date) + '" onchange="if(this.value)dlKey(\'date\',this.value)"></div>' +
+    '<div><label for="dlUnit">施工單位</label><select class="inp" id="dlUnit" onchange="dlKey(\'unit\',this.value)">' + units.map(x => '<option' + (x === DL.unit ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div></div>' +
+    '<div class="grid2"><div><label for="dlWea">天氣</label><input class="inp" id="dlWea" list="dlWeaL" value="' + esc(DL.weather) + '" oninput="dlSet(\'weather\',this.value)"><datalist id="dlWeaL"><option>晴<option>陰<option>雨<option>強風</datalist></div>' +
+    '<div><label for="dlCnt">出工人數</label><input class="inp" id="dlCnt" type="number" min="0" step="1" inputmode="numeric" value="' + esc(DL.count) + '" oninput="dlSet(\'count\',this.value)"></div></div>' +
+    (mem.length ? '<label>施工人員（可不勾，只填人數）</label><div class="row" style="gap:4px 14px">' + mem.map(n => '<label class="chk" style="margin:0;min-height:34px"><input type="checkbox"' + (DL.workers.indexOf(n) >= 0 ? ' checked' : '') + ' onchange="dlWk(\'' + esc(n) + '\',this.checked)">' + esc(n) + '</label>').join('') + '</div>' : '') +
+    '<label for="dlCon">施工內容</label><textarea class="inp" id="dlCon" oninput="dlSet(\'content\',this.value)">' + esc(DL.content) + '</textarea>' +
+    '<h3>材料項次（自動帶入）</h3>' + (autoRows ? '<div class="tbl"><table><thead><tr><th style="width:90px">項次</th><th>材料／施工地點</th><th class="num">施工數量</th></tr></thead><tbody>' + autoRows + '</tbody></table></div>' : '<div class="small muted">這天沒有這個單位的領料施工紀錄。</div>') +
+    '<div class="small muted" style="margin-top:6px">數量要改，請到「材料管理 → 領出／施工」修改施工地點登記；存檔後的日報會跟著更新。</div>' +
+    '<h3>僅工資與其他項次</h3><div id="dlLines">' + dlLinesHtml() + '</div><datalist id="dlPl">' + usePlaces().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
+    '<button class="btn sm" onclick="DL.lines.push({no:\'\',qty:\'\',place:\'\',note:\'\'});DL.dirty=true;$(\'#dlLines\').innerHTML=dlLinesHtml()">＋ 新增一項</button>' +
+    '<label for="dlNote">備註（內部用，不匯出）</label><input class="inp" id="dlNote" value="' + esc(DL.note) + '" oninput="dlSet(\'note\',this.value)">' +
+    '<div class="row end" style="margin-top:16px">' + (DL.id ? '<button class="btn bad" onclick="dlDel()">刪除日報</button><span class="sp"></span>' : '') + '<button class="btn" onclick="dlBack()">取消</button><button class="btn pri" id="dlSaveB"' + (clash ? ' disabled' : '') + ' onclick="dlSave()">儲存日報</button></div></div>';
+}
+function dlLinesHtml() {
+  const its = (D.contracts || []).filter(ctManual).sort((a, b) => ctCmp(a.項次, b.項次));
+  if (!its.length) return '<div class="small muted">合約項次尚未匯入，請先到「合約項次」核對合約表。</div>';
+  return DL.lines.map((l, i) => {
+    const cur = ctItem(l.no), ex = cur && !ctManual(cur) ? [cur] : [];   // 後來才對應物料的舊紀錄仍要看得到
+    const og = (t, a) => a.length ? '<optgroup label="' + t + '">' + a.map(r => '<option value="' + esc(r.項次) + '"' + (r.項次 === String(l.no) ? ' selected' : '') + '>' + esc(r.項次 + '　' + ctName(r)) + '</option>').join('') + '</optgroup>' : '';
+    return '<div class="dll"><select class="inp" aria-label="合約項次" onchange="DL.lines[' + i + '].no=this.value;DL.dirty=true;$(\'#dlu' + i + '\').textContent=(ctItem(this.value)||{}).單位||\'\'"><option value="">— 選擇項次 —</option>' + og('僅工資', its.filter(r => r.計價類型 === '僅工資')) + og('其他（沒有對應物料）', its.filter(r => r.計價類型 !== '僅工資').concat(ex)) + '</select>' +
+      '<span class="q"><input class="inp" type="number" min="0" step="any" inputmode="decimal" placeholder="數量" aria-label="數量" value="' + esc(l.qty) + '" oninput="DL.lines[' + i + '].qty=this.value;DL.dirty=true"><span class="small" id="dlu' + i + '">' + esc(cur ? cur.單位 : '') + '</span></span>' +
+      '<input class="inp" list="dlPl" placeholder="施工地點" aria-label="施工地點" value="' + esc(l.place) + '" oninput="DL.lines[' + i + '].place=this.value;DL.dirty=true"><input class="inp" placeholder="備註" aria-label="備註" value="' + esc(l.note) + '" oninput="DL.lines[' + i + '].note=this.value;DL.dirty=true">' +
+      '<button class="btn sm bad" aria-label="移除這一項" onclick="DL.lines.splice(' + i + ',1);DL.dirty=true;$(\'#dlLines\').innerHTML=dlLinesHtml()">✕</button></div>'; }).join('');
+}
+async function dlBack() {
+  if (DL.dirty && !(await ask('放棄還沒儲存的內容？', { danger: true, ok: '放棄' }))) return;
+  DL = null; render(); window.scrollTo(0, 0);
+}
+async function dlSave() {
+  const ls = DL.lines.filter(l => l.no || num(l.qty) > 0 || l.place || l.note);
+  if (!DL.unit) return toast('請選擇施工單位', 'err');
+  if (ls.some(l => !l.no)) return toast('有一項還沒選合約項次', 'err');
+  const z = ls.find(l => !(num(l.qty) > 0)); if (z) return toast('項次 ' + z.no + ' 請填數量', 'err');
+  const b = $('#dlSaveB'); if (b.disabled) return; b.disabled = true;
+  try {
+    const x = DL, d = await call('saveDaily', { id: x.id, rev: x.rev, date: x.date, unit: x.unit, weather: x.weather, count: x.count, workers: x.workers, content: x.content, note: x.note, pick: x.pick, lines: ls });
+    DL = null; UI.dlM = x.date.slice(0, 7); setData(d.__boot); toast('已儲存 ' + x.date + ' ' + x.unit + ' 日報');
+  } catch (e) { if (e.message !== 'NEED_LOGIN') toast(e.message, 'err'); const c = $('#dlSaveB'); if (c) c.disabled = false; }
+}
+async function dlDel() {
+  if (!(await ask('刪除這份日報？', { msg: '日報內手填的項次數量會一併刪除；領料與施工地點登記不受影響。', danger: true, ok: '刪除' }))) return;
+  const id = DL.id; try { const d = await call('deleteDaily', { id: id }); DL = null; setData(d.__boot); toast('已刪除'); } catch (e) { toast(e.message, 'err'); }
+}
+/* --- 匯出：沿用辦公室的日報表版面；有數量用「日報表」，沒有數量用「無數量」 --- */
+const DL_NS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
+const dlC = (ref, s, v) => '<c r="' + ref + '" s="' + s + '"' + (v === '' || v == null ? '/>' : typeof v === 'number' ? '><v>' + v + '</v></c>' : ' t="inlineStr"><is><t xml:space="preserve">' + xesc(String(v).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')) + '</t></is></c>');
+const dlDateTxt = d => d.slice(0, 4) + ' 年 ' + d.slice(5, 7) + ' 月 ' + d.slice(8, 10) + ' 日';
+function dlSheetQty(r, S) {
+  const its = (D.contracts || []).slice().sort((a, b) => ctCmp(a.項次, b.項次)).map(x => ({ no: /^\d+$/.test(x.項次) ? Number(x.項次) : x.項次, name: x.合約名稱, unit: x.單位, w: x.計價類型 === '僅工資', s: S.by[x.項次] }));
+  Object.keys(S.un).forEach(k => its.push({ no: '', name: k, unit: S.un[k].u, s: { q: S.un[k].q, notes: ['未列項次'] } }));
+  const PER = 19; while (its.length % PER) its.push(null);
+  const row = (n, ht, cs) => '<row r="' + n + '" ht="' + ht + '" customHeight="1">' + cs + '</row>', bl = (n, a, s) => a.split('').map(c => dlC(c + n, s, '')).join('');
+  let x = row(1, 20, dlC('A1', 57, '工程編號：24C5600C02-S0049') + bl(1, 'BCD', 57)) + row(2, 20, dlC('A2', 57, '工程名稱：新竹海水淡化廠 弱電照明及監視器與門禁系統安裝工程') + bl(2, 'BCD', 57)) +
+    row(3, 20, dlC('A3', 5, 'DA-A057 ' + r.施工單位) + dlC('B3', 6, '') + dlC('C3', 39, '') + bl(3, 'DE', 43) + dlC('F3', 44, dlDateTxt(r.日期))) +
+    row(4, 20, dlC('A4', 2, '項次') + dlC('B4', 2, '细目代號'.replace('细', '細')) + dlC('C4', 40, '施工細目名稱') + dlC('D4', 2, '單位') + dlC('E4', 2, '數量') + dlC('F4', 2, '備註')), n = 5;
+  const mg = ['A1:D1', 'A2:D2'], br = [];
+  its.forEach((i, k) => {
+    x += row(n, 35, i ? dlC('A' + n, 4, i.no) + dlC('B' + n, 4, '') + dlC('C' + n, 52, i.name) + dlC('D' + n, 4, i.unit) + dlC('E' + n, 2, i.s ? r3(i.s.q) : '') + dlC('F' + n, 3, [i.w ? '工資' : ''].concat(i.s ? i.s.notes : []).filter(Boolean).join('、')) : bl(n, 'ABCDEF', 4)); n++;
+    if ((k + 1) % PER === 0) { [' 廠商負責人：', ' 工地負責人：'].forEach(t => { x += row(n, 35, dlC('A' + n, 54, t) + bl(n, 'BCDE', 55) + dlC('F' + n, 56, '')); mg.push('A' + n + ':F' + n); n++; }); if (k + 1 < its.length) br.push(n - 1); }
+  });
+  return { last: n - 1, titles: '$1:$4', cols: 'F', xml: DL_NS + '<sheetViews><sheetView zoomScale="100" workbookViewId="0"><pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="4.66" customWidth="1"/><col min="2" max="2" width="8.33" customWidth="1"/><col min="3" max="3" width="56.5" customWidth="1"/><col min="4" max="4" width="6.66" customWidth="1"/><col min="5" max="5" width="9" customWidth="1"/><col min="6" max="6" width="12.5" customWidth="1"/></cols><sheetData>' + x + '</sheetData>' +
+    '<mergeCells count="' + mg.length + '">' + mg.map(a => '<mergeCell ref="' + a + '"/>').join('') + '</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.39" right="0.39" top="0.39" bottom="0.45" header="0.31" footer="0.2"/><pageSetup paperSize="9" scale="80" orientation="portrait"/><headerFooter><oddFooter>第 &amp;P 頁，共 &amp;N 頁</oddFooter></headerFooter>' +
+    (br.length ? '<rowBreaks count="' + br.length + '" manualBreakCount="' + br.length + '">' + br.map(b => '<brk id="' + b + '" max="16383" man="1"/>').join('') + '</rowBreaks>' : '') + '</worksheet>' };
+}
+function dlSheetNone(r) {
+  const row = (n, ht, cs) => '<row r="' + n + '" ht="' + ht + '" customHeight="1">' + cs + '</row>', bl = (n, a, s) => a.split('').map(c => dlC(c + n, s, '')).join('');
+  const con = [r.天氣 ? '天氣：' + r.天氣 : '', r.施工內容].filter(Boolean).join('\n');
+  return { last: 6, titles: '$1:$3', cols: 'E', xml: DL_NS + '<sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="16"/><cols><col min="1" max="1" width="17.16" customWidth="1"/><col min="2" max="2" width="15.66" customWidth="1"/><col min="3" max="3" width="18.16" customWidth="1"/><col min="4" max="5" width="30.66" customWidth="1"/></cols><sheetData>' +
+    row(1, 40, dlC('A1', 7, '公司名稱 : 達昌機電工程有限公司') + bl(1, 'BCD', 7)) + row(2, 40, dlC('A2', 48, '工程編號：') + dlC('B2', 49, '24C5600C02-S0049') + dlC('C2', 48, '工程名稱：') + dlC('D2', 58, '新竹海水淡化廠\n弱電照明及監視器與門禁系統安裝工程') + dlC('E2', 58, '')) +
+    row(3, 40, dlC('A3', 48, 'DA-A057 ' + r.施工單位) + bl(3, 'BCD', 50) + dlC('E3', 51, dlDateTxt(r.日期))) + row(4, 380, dlC('A4', 59, '今日\n無施作數量') + bl(4, 'BCDE', 59)) +
+    row(5, 380, dlC('A5', 12, '施工\n內容:\n') + dlC('B5', 60, con) + bl(5, 'CD', 60) + dlC('E5', 61, '')) + row(6, 80, dlC('A6', 13, '出工人數') + dlC('B6', 13, r.出工人數 === '' ? '' : num(r.出工人數)) + dlC('C6', 14, '廠商負責人:') + dlC('D6', 14, '') + dlC('E6', 15, '工地負責人:')) +
+    '</sheetData><mergeCells count="3"><mergeCell ref="D2:E2"/><mergeCell ref="A4:E4"/><mergeCell ref="B5:E5"/></mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.2" right="0.2" top="0.5" bottom="0.39" header="0.31" footer="0.12"/><pageSetup paperSize="9" scale="72" orientation="portrait"/></worksheet>' };
+}
+async function dlBuildXlsx(rs) {
+  const bin = atob(DL_TPL), es = zipRead(Uint8Array.from(bin, c => c.charCodeAt(0))), get = n => es.find(e => e.name === n), t0 = es[0];
+  const names = rs.map(r => (r.日期.slice(5).replace('-', '') + r.施工單位).replace(/[\\\/?*\[\]:']/g, '').slice(0, 31)), sh = [];
+  for (let k = 0; k < rs.length; k++) {
+    const S = dlSumOf(rs[k]), s = Object.keys(S.by).length || Object.keys(S.un).length ? dlSheetQty(rs[k], S) : dlSheetNone(rs[k]); sh.push(s);
+    const e = { name: 'xl/worksheets/sheet' + (k + 1) + '.xml', method: 0, time: t0.time, date: t0.date }; es.push(e); await zipPut(e, s.xml);
+  }
+  const RT = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const ct = get('[Content_Types].xml'); await zipPut(ct, (await zipText(ct)).replace('</Types>', rs.map((r, k) => '<Override PartName="/xl/worksheets/sheet' + (k + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>'));
+  const wr = get('xl/_rels/workbook.xml.rels'); await zipPut(wr, (await zipText(wr)).replace('</Relationships>', rs.map((r, k) => '<Relationship Id="rId' + (k + 1) + '" Type="' + RT + '/worksheet" Target="worksheets/sheet' + (k + 1) + '.xml"/>').join('') + '</Relationships>'));
+  const q = s => "'" + xesc(s) + "'!", wb = { name: 'xl/workbook.xml', method: 0, time: t0.time, date: t0.date }; es.push(wb);
+  await zipPut(wb, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="' + RT + '"><sheets>' + names.map((s, k) => '<sheet name="' + xesc(s) + '" sheetId="' + (k + 1) + '" r:id="rId' + (k + 1) + '"/>').join('') + '</sheets><definedNames>' +
+    names.map((s, k) => '<definedName name="_xlnm.Print_Area" localSheetId="' + k + '">' + q(s) + '$A$1:$' + sh[k].cols + '$' + sh[k].last + '</definedName>').join('') + names.map((s, k) => '<definedName name="_xlnm.Print_Titles" localSheetId="' + k + '">' + q(s) + sh[k].titles + '</definedName>').join('') + '</definedNames></workbook>');
+  return zipWrite(es);
+}
+async function dlDownload(rs, name) {
+  try {
+    const blob = await dlBuildXlsx(rs), a = document.createElement('a'); window.__lastExport = blob; a.href = URL.createObjectURL(blob); a.download = name + '.xlsx';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); toast('已匯出 ' + name + '.xlsx');
+  } catch (e) { toast('匯出失敗：' + (e.message || e), 'err'); }
+}
+function dlExport(id) {
+  if (DL && DL.dirty) return toast('請先儲存再匯出', 'err');
+  const r = (D.dailies || []).find(x => x.日報ID === id); if (r) dlDownload([r], '施工日報_' + r.施工單位 + '_' + r.日期);
+}
+async function dlExportMonth() {
+  const mo = UI.dlM, f = UI.dlU || '', ok = u => !f || u === f, rs = (D.dailies || []).filter(r => r.日期.slice(0, 7) === mo && ok(r.施工單位)).sort((a, b) => (a.日期 + a.施工單位).localeCompare(b.日期 + b.施工單位));
+  if (!rs.length) return toast('這個月還沒有已填的日報', 'err');
+  const todo = uniq(dlAuto().filter(r => r.date.slice(0, 7) === mo && r.unit && ok(r.unit) && !dlFind(r.date, r.unit)).map(r => r.date + ' ' + r.unit)).length;
+  if (todo && !(await ask('還有 ' + todo + ' 份待補', { msg: '只會匯出已填的 ' + rs.length + ' 份日報，每份一個工作表。', ok: '匯出已填的' }))) return;
+  dlDownload(rs, '施工日報_' + (f || '全部單位') + '_' + mo);
+}
+/** 日報表樣式範本（取自你提供的日報表，只留格式） */
+const DL_TPL = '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';
+
 /* ########## 模組｜合約：合約項次、核對合約表 ########## */
 /* ---------- 合約項次 ---------- */
 const ctNosOf = text => { const t = String(text || '').trim(), out = [], m = t.match(/^(\d+(?:\/\d+)*)\./); let rest = t; if (m) { m[1].split('/').forEach(x => out.push(Number(x))); rest = t.slice(m[0].length); } const re = /\/(\d+)\./g; let k; while ((k = re.exec(rest))) out.push(Number(k[1])); return uniq(out); };
 const ctWoPend = m => { const a = pj(m.工聯單明細); return Array.isArray(a) ? a.filter(x => x && !x.merged).reduce((s, x) => s + num(x.qty), 0) : 0; };
-function ctLinks() { const L = {}; (D.materials || []).forEach(m => ctNosOf(m.合約項目).forEach(n => (L[n] = L[n] || []).push(m))); return L; }
+const ctCmp = (a, b) => { const f = v => { v = String(v); return v.charAt(0) === '追' ? 1e6 + num(v.slice(1)) : num(v); }; return f(a) - f(b); };   // 追加項（追1、追2…）排在最後
+/** 項次 → 對應物料：物料「合約項目」文字裡的項次＋在合約項次頁直接指定的物料（與後端 ctLinkMap_ 相同規則） */
+let CT_CACHE = null;
+function ctIndex() {
+  if (CT_CACHE && CT_CACHE.d === D) return CT_CACHE;
+  const L = {}, N = {}, I = {}, add = (n, m) => { n = String(n); const a = L[n] = L[n] || []; if (a.indexOf(m) < 0) { a.push(m); (N[m.物料ID] = N[m.物料ID] || []).push(n); } };
+  (D.contracts || []).forEach(r => { I[r.項次] = r; });
+  (D.materials || []).forEach(m => ctNosOf(m.合約項目).forEach(n => add(n, m)));
+  (D.contracts || []).forEach(r => list(r.對應物料).forEach(id => { if (IX.mat[id]) add(r.項次, IX.mat[id]); }));
+  Object.keys(N).forEach(k => { N[k] = N[k].filter(n => I[n]).sort(ctCmp); });
+  return (CT_CACHE = { d: D, links: L, nos: N, item: I });
+}
+const ctLinks = () => ctIndex().links;
+const ctItem = no => ctIndex().item[String(no)];
+const matNos = m => (m && ctIndex().nos[m.物料ID]) || [];
+/** 不靠材料登記的項次：沒有對應物料、也不是以重量計 → 數量由施工日報登錄 */
+const ctManual = r => !(ctLinks()[r.項次] || []).length && !r.對應大項目;
+const ctName = r => { const t = String(r.合約名稱 || ''), a = t.split(' / '); return a.length === 2 && /[\u4e00-\u9fff]/.test(a[1]) ? a[1] : t; };   // 中英並列的名稱只取中文
 PAGES.contract = function () {
-  const rows = (D.contracts || []).slice().sort((a, b) => num(a.項次) - num(b.項次)), L = ctLinks();
+  const rows = (D.contracts || []).slice().sort((a, b) => ctCmp(a.項次, b.項次)), L = ctLinks();
   const f = UI.ctF || '', q = (UI.ctQ || '').toLowerCase();
-  const isW = r => r.對應大項目 && !L[num(r.項次)];
-  const pass = r => (!f || (f === '未對應物料' ? !(L[num(r.項次)] || []).length && !r.對應大項目 : f === '待確認' ? r.狀態 === '待確認' : r.計價類型 === f)) && (!q || (r.項次 + ' ' + r.合約名稱 + ' ' + r.備註).toLowerCase().indexOf(q) >= 0);
-  const cnt = { all: rows.length, w: rows.filter(r => r.計價類型 === '僅工資').length, p: rows.filter(r => r.狀態 === '待確認').length, u: rows.filter(r => !(L[num(r.項次)] || []).length && !r.對應大項目).length };
+  const pass = r => (!f || (f === '未對應物料' ? !(L[r.項次] || []).length && !r.對應大項目 : f === '待確認' ? r.狀態 === '待確認' : r.計價類型 === f)) && (!q || (r.項次 + ' ' + r.合約名稱 + ' ' + r.備註).toLowerCase().indexOf(q) >= 0);
+  const cnt = { all: rows.length, w: rows.filter(r => r.計價類型 === '僅工資').length, p: rows.filter(r => r.狀態 === '待確認').length, u: rows.filter(r => !(L[r.項次] || []).length && !r.對應大項目).length };
   const body = rows.filter(pass).map(r => {
-    const ms = L[num(r.項次)] || [], pend = ms.reduce((s, m) => s + ctWoPend(m), 0);
+    const ms = L[r.項次] || [], pend = ms.reduce((s, m) => s + ctWoPend(m), 0);
     return '<tr><td class="num"><b>' + esc(r.項次) + '</b></td><td>' + esc(r.合約名稱) + (r.備註 ? '<div class="small muted">' + esc(r.備註) + '</div>' : '') + '</td><td>' + esc(r.單位) + '</td>' +
       '<td class="num">' + (r.合約數量 === '' ? '<span class="muted">—</span>' : '<b>' + fmtN(r.合約數量) + '</b>') + '</td>' +
       '<td><span class="chip ' + (r.計價類型 === '僅工資' ? 'warn' : '') + '">' + esc(r.計價類型) + '</span>' + (r.狀態 === '待確認' ? ' <span class="chip bad">待確認</span>' : '') + '</td>' +
@@ -4020,20 +4260,32 @@ PAGES.contract = function () {
 };
 function ctEdit(no) {
   const r = (D.contracts || []).find(x => x.項次 === String(no)) || {};
+  CT_MATS = list(r.對應物料); CT_NO = r.項次 || '';
   const opt = (a, v) => a.map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('');
   openModal('<h2>' + (no ? '編輯項次 ' + esc(no) : '新增合約項次') + '</h2>' +
-    '<div class="grid2"><label>項次<input class="inp" id="ctNo" inputmode="numeric" value="' + esc(r.項次 || '') + '"></label><label>單位<input class="inp" id="ctUnit" value="' + esc(r.單位 || '') + '"></label></div>' +
+    '<div class="grid2"><label>項次<input class="inp" id="ctNo" placeholder="數字，或 追1" value="' + esc(r.項次 || '') + '"></label><label>單位<input class="inp" id="ctUnit" value="' + esc(r.單位 || '') + '"></label></div>' +
     '<label>合約名稱<textarea class="inp" id="ctName" style="min-height:60px">' + esc(r.合約名稱 || '') + '</textarea></label>' +
     '<div class="grid2"><label>合約數量（僅工資可留空）<input class="inp" id="ctQty" type="number" step="any" min="0" inputmode="decimal" value="' + esc(r.合約數量 || '') + '"></label>' +
     '<label>計價類型<select class="inp" id="ctType">' + opt(['連工帶料', '僅工資'], r.計價類型 || '連工帶料') + '</select></label></div>' +
     '<div class="grid2"><label>狀態<select class="inp" id="ctState">' + opt(['正式', '待確認'], r.狀態 || '正式') + '</select></label>' +
     '<label>對應大項目（以重量計的項次才填）<select class="inp" id="ctCat"><option value="">（無）</option>' + opt((D.categories || []).filter(Boolean), r.對應大項目 || '') + '</select></label></div>' +
+    '<label style="margin-bottom:0">對應物料</label><div id="ctMats"></div><select class="inp" id="ctMatAdd" onchange="ctMatPick(this)"><option value="">＋ 加入對應物料…</option>' + matOpts('', '', x => typeOf(x) === '主材') + '</select>' +
     '<label>備註<input class="inp" id="ctNote" value="' + esc(r.備註 || '') + '"></label>' +
     '<div class="row end" style="margin-top:14px">' + (no ? '<button class="btn bad" onclick="ctDel(\'' + esc(no) + '\')">刪除</button><span class="sp"></span>' : '') + '<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" onclick="ctSave(\'' + esc(no) + '\')">儲存</button></div>');
+  ctMatDraw();
+}
+let CT_MATS = [], CT_NO = '';
+function ctMatPick(s) { if (s.value && CT_MATS.indexOf(s.value) < 0) CT_MATS.push(s.value); s.value = ''; ctMatDraw(); }
+function ctMatDraw() {
+  const b = $('#ctMats'); if (!b) return;
+  const own = (D.materials || []).filter(m => ctNosOf(m.合約項目).map(String).indexOf(CT_NO) >= 0);   // 由物料的合約項目文字帶出，要改請到材料管理
+  b.innerHTML = own.map(m => '<span class="chip pri" title="來自這項物料的合約項目，要改請到材料管理">' + esc(label(m)) + '</span>').join('') +
+    CT_MATS.filter(id => IX.mat[id]).map(id => '<span class="chip">' + esc(label(IX.mat[id])) + '<span class="x" onclick="CT_MATS=CT_MATS.filter(x=>x!==\'' + id + '\');ctMatDraw()">✕</span></span>').join('') ||
+    '<div class="small muted">沒有對應物料：施工數量由施工日報登錄</div>';
 }
 async function ctSave(orig) {
-  const p = { 原項次: orig, 項次: $('#ctNo').value.trim(), 合約名稱: $('#ctName').value, 單位: $('#ctUnit').value, 合約數量: $('#ctQty').value, 計價類型: $('#ctType').value, 狀態: $('#ctState').value, 對應大項目: $('#ctCat').value, 備註: $('#ctNote').value };
-  if (verLt(D.version, '2026-12-29.2')) return toast('後端 Code.gs 還不是最新版，需要 2026-12-29.2 以上。請先更新並重新部署 Code.gs', 'err');
+  const p = { 原項次: orig, 項次: $('#ctNo').value.trim(), 合約名稱: $('#ctName').value, 單位: $('#ctUnit').value, 合約數量: $('#ctQty').value, 計價類型: $('#ctType').value, 狀態: $('#ctState').value, 對應大項目: $('#ctCat').value, 對應物料: CT_MATS, 備註: $('#ctNote').value };
+  if (verLt(D.version, '2026-12-29.3')) return toast('後端 Code.gs 還不是最新版，需要 2026-12-29.3 以上。請先更新並重新部署 Code.gs', 'err');
   try { await run('contractSave', p); closeModal(); toast('已儲存'); } catch (e) { /* run 已顯示錯誤 */ }
 }
 async function ctDel(no) {
