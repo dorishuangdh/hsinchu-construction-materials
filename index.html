@@ -302,7 +302,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-29.27';   // 前端版本
+const APP_VER = '2026-12-29.28';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -4469,26 +4469,35 @@ async function phBack() { const c = PHQ && PHQ.cur; if (c) PHQ.keep[c.map(x => x
 async function phPick(inp) {
   const Q = PHQ, fs = Array.from(inp.files); inp.value = ''; Q.busy = 'load'; let dup = 0, over = 0; render();
   for (const f of fs) { const sg = f.name + '|' + f.size + '|' + f.lastModified; if (Q.sig[sg]) { dup++; continue; } if (Q.ph.filter(x => !x.done).length >= PHQ_MAX) { over++; continue; }
-    try { const img = await resizeImg(f, 2200, 0.85), th = await resizeImg(f, 320, 0.7); Q.sig[sg] = 1; Q.ph.push({ id: ++Q.n, sg: sg, img: img, th: th, date: '', unit: '', res: null, err: '', done: false }); } catch (e) { toast('無法讀取圖片：' + f.name, 'err'); } }
+    try { const img = await resizeImg(f, 2200, 0.85), rd = await resizeImg(f, 1800, 0.8), th = await resizeImg(f, 320, 0.7); Q.sig[sg] = 1; Q.ph.push({ id: ++Q.n, sg: sg, img: img, rd: rd, th: th, date: '', unit: '', res: null, err: '', done: false }); } catch (e) { toast('無法讀取圖片：' + f.name, 'err'); } }
   Q.busy = ''; if (PHQ !== Q) return; render(); if (dup || over) toast([dup ? dup + ' 張已經選過' : '', over ? '一次最多 ' + PHQ_MAX + ' 張，有 ' + over + ' 張沒加入' : ''].filter(Boolean).join('；'), over ? 'err' : '');
 }
-/** 一張一張讀；額度用完就停下，已讀到的保留，之後可以繼續 */
+/** 同時讀 4 張（rd＝縮小的讀取用照片，存檔仍用原尺寸）。碰到每分鐘上限就暫停再繼續，並改成一次一張；連續多次才停下。讀好的會先顯示，可以先核對 */
+const PHQ_PAR = 4, PHQ_WAIT = 20000;
 async function phRead() {
-  const Q = PHQ; if (Q.busy) return; Q.busy = 'read'; const wait = Q.ph.filter(x => !x.res && !x.done); Q.tot = wait.length; Q.now = 0; let stop = '';
-  for (const x of wait) {
-    if (Q.stop || PHQ !== Q) return; if (Q.ph.indexOf(x) < 0) continue; Q.now++; x.err = ''; phqTick();
-    for (let k = 0; k < 2; k++) {
-      try { const d = await call('aiReadDaily', { images: [x.img.split(',')[1]], places: usePlaces() }); x.res = d; if (!x.date) x.date = d.date; if (!x.unit) x.unit = d.unit; x.err = ''; break; }
-      catch (e) { x.err = e.message; if (e.message === 'NEED_LOGIN' || /額度|金鑰|授權/.test(e.message)) { stop = e.message; break; } if (!/忙碌|連不到/.test(e.message)) break; await new Promise(r => setTimeout(r, 3000)); }
+  const Q = PHQ; if (Q.busy) return; const wait = Q.ph.filter(x => !x.res && !x.done); Q.busy = 'read'; Q.tot = wait.length; Q.now = 0; Q.hold = 0; let stop = '', at = 0, hits = 0, par = PHQ_PAR;
+  const dead = () => stop || Q.stop || PHQ !== Q, nap = ms => new Promise(r => setTimeout(r, ms));
+  const one = async (x, n) => {
+    for (let k = 0; !dead(); k++) {
+      while (Q.hold && Q.hold + n * 4000 > Date.now() && !dead()) { phqTick(); await nap(500); } if (dead()) return;
+      const t0 = Date.now(); x.err = '';
+      try { const d = await call('aiReadDaily', { images: [(x.rd || x.img).split(',')[1]], places: usePlaces() }); if (x.done) return; x.res = d; x.rd = null; if (!x.date) x.date = d.date; if (!x.unit) x.unit = d.unit; return; }
+      catch (e) {
+        if (e.message === 'NEED_LOGIN' || /金鑰|授權/.test(e.message)) { stop = e.message; return; }
+        if (/額度/.test(e.message)) { if (Q.hold > t0) { k--; continue; } if (++hits > 3) { stop = e.message; return; } par = 1; Q.hold = Date.now() + PHQ_WAIT; k--; continue; }   // 同一波同時碰到上限只算一次
+        if (!/忙碌|連不到/.test(e.message) || k >= 2) { x.err = e.message; return; } await nap(k ? 15000 : 5000);
+      }
     }
-    if (stop) { x.err = ''; break; }
-  }
+  };
+  const worker = async n => { while (!dead() && n < par && at < wait.length) { const x = wait[at++]; if (Q.ph.indexOf(x) >= 0) await one(x, n); if (dead()) return; Q.now++; phqTick(1); } };
+  phqTick(1); await Promise.all(Array.from({ length: Math.min(PHQ_PAR, wait.length) }, (_, n) => worker(n)));
   Q.busy = ''; if (Q.stop || PHQ !== Q) return;
   Q.ph.forEach((x, i) => { const p = Q.ph[i - 1]; if (x.done || !x.res || x.date || !p || !p.date || p.done) return; const g = (x.res.pages || [])[0]; if (g > 1 && (!x.unit || !p.unit || x.unit === p.unit)) { x.date = p.date; x.unit = x.unit || p.unit; x.guess = true; } });   // 第 2 頁以後沒寫日期：先沿用前一張
   if (stop && stop !== 'NEED_LOGIN') toast(stop + '。已讀到的會保留，稍後可以繼續讀取', 'err');
-  const g = phqGroups(); if (!stop && PAGE === 'daily' && !DL && g.length === 1 && !Q.ph.some(x => x.done || !x.date || !x.unit || x.err || x.guess)) return phqGo(g[0].key); if (PAGE === 'daily') render();
+  const g = phqGroups(); if (!stop && PAGE === 'daily' && !DL && g.length === 1 && !PH && !Q.ph.some(x => x.done || !x.date || !x.unit || x.err || x.guess)) return phqGo(g[0].key); if (PAGE === 'daily' && !PH && !DL) render();
 }
-function phqTick() { const e = $('#phqP'); if (e) e.textContent = '讀取中 ' + PHQ.now + '／' + PHQ.tot + ' 張，請不要關閉網頁…'; else if (PAGE === 'daily' && !DL && !PH) render(); }
+const phqMsg = Q => Q.hold > Date.now() ? '碰到每分鐘的使用上限，' + Math.ceil((Q.hold - Date.now()) / 1000) + ' 秒後自動繼續（已讀 ' + Q.now + '／' + Q.tot + ' 張）' : '讀取中，已讀 ' + Q.now + '／' + Q.tot + ' 張，請不要關閉網頁…';
+function phqTick(all) { if (PAGE !== 'daily' || DL || PH || !PHQ) return; if (all) return render(); const e = $('#phqP'); if (e) e.textContent = phqMsg(PHQ); }
 function phqGroups() { const o = {}; PHQ.ph.forEach(x => { if (x.done || !x.date || !x.unit) return; const k = x.date + '|' + x.unit; (o[k] = o[k] || { key: k, date: x.date, unit: x.unit, ph: [] }).ph.push(x); }); return Object.keys(o).sort().map(k => o[k]); }
 /** 一份日報的核對資料：同一天多張照片合併 */
 function phBuild(g) {
@@ -4506,20 +4515,21 @@ function phqPrev(id) { const i = PHQ.ph.findIndex(x => x.id === id), p = PHQ.ph.
 function phqDrop(id) { const x = PHQ.ph.find(y => y.id === id); if (x) delete PHQ.sig[x.sg]; PHQ.ph = PHQ.ph.filter(y => y !== x); render(); }
 function phqBig(id) { const x = PHQ.ph.find(y => y.id === id); openModal('<div style="overflow:auto;max-height:78vh"><img src="' + x.img + '" alt="日報照片" style="width:100%"></div><div class="row end" style="margin-top:10px"><button class="btn" onclick="closeModal()">關閉</button></div>', true); }
 /** 日報存好了：這份的照片標記完成並釋放記憶體 */
-function phqDone(date, unit) { if (!PHQ || !PHQ.cur) return; PHQ.cur.forEach(x => { x.done = true; x.date = date; x.unit = unit; x.img = x.res = null; }); PHQ.cur = null; PHQ.keep = {}; if (PHQ.ph.every(x => x.done)) PHQ = null; }
+function phqDone(date, unit) { if (!PHQ || !PHQ.cur) return; PHQ.cur.forEach(x => { x.done = true; x.date = date; x.unit = unit; x.img = x.res = x.rd = null; }); PHQ.cur = null; PHQ.keep = {}; if (PHQ.ph.every(x => x.done)) PHQ = null; }
 function phqHtml() {
-  const Q = PHQ, ai = D.ai && D.ai.ready, bz = !!Q.busy, live = Q.ph.filter(x => !x.done), un = live.filter(x => !x.res), gs = phqGroups(), lost = live.filter(x => !x.date || !x.unit), sorted = Q.man || live.some(x => x.res || x.err || x.date) || Q.ph.some(x => x.done), dis = bz ? ' disabled' : '';
+  const Q = PHQ, ai = D.ai && D.ai.ready, bz = !!Q.busy, live = Q.ph.filter(x => !x.done), un = live.filter(x => !x.res), gs = phqGroups(), lost = live.filter(x => (!x.date || !x.unit) && !(Q.busy === 'read' && !x.res && !x.err)), sorted = Q.man || live.some(x => x.res || x.err || x.date) || Q.ph.some(x => x.done), dis = bz ? ' disabled' : '';
   const card = x => { const i = Q.ph.indexOf(x), pv = Q.ph.slice(0, i).some(y => y.date && y.unit); return '<div class="phc"><img src="' + x.th + '" alt="照片 ' + (i + 1) + '，按一下放大" onclick="phqBig(' + x.id + ')"><div><input class="inp" type="date" aria-label="照片 ' + (i + 1) + ' 的日期" max="' + today() + '" value="' + esc(x.date) + '"' + dis + ' onchange="phqSet(' + x.id + ',\'date\',this.value)"><select class="inp" aria-label="照片 ' + (i + 1) + ' 的施工單位"' + dis + ' onchange="phqSet(' + x.id + ',\'unit\',this.value)"><option value="">— 施工單位 —</option>' + dlUnits().map(u => '<option' + (u === x.unit ? ' selected' : '') + '>' + esc(u) + '</option>').join('') + '</select>' +
-    (x.guess ? '<div class="small" style="color:#8a5a00">照片沒寫日期，先沿用前一張</div>' : '') + (x.err ? '<div class="small" style="color:var(--bad)">' + esc(x.err) + '</div>' : ai && !x.res ? '<div class="small muted">還沒讀取</div>' : '') + '<div class="row" style="gap:6px">' + (pv && (!x.date || !x.unit) ? '<button class="btn sm"' + dis + ' onclick="phqPrev(' + x.id + ')">同上一張</button>' : '') + '<button class="btn sm"' + dis + ' onclick="phqDrop(' + x.id + ')">移除</button></div></div></div>'; };
+    (x.guess ? '<div class="small" style="color:#8a5a00">照片沒寫日期，先沿用前一張</div>' : '') + (x.err ? '<div class="small" style="color:var(--bad)">' + esc(x.err) + '</div>' : ai && !x.res ? '<div class="small muted">還沒讀取</div>' : '') + (x.res && x.res.lite ? '<span class="chip warn">備用模型讀的，請仔細核對</span>' : '') + '<div class="row" style="gap:6px">' + (pv && (!x.date || !x.unit) ? '<button class="btn sm"' + dis + ' onclick="phqPrev(' + x.id + ')">同上一張</button>' : '') + '<button class="btn sm"' + dis + ' onclick="phqDrop(' + x.id + ')">移除</button></div></div></div>'; };
   const dn = {}; Q.ph.filter(x => x.done).forEach(x => { dn[x.date + '　' + x.unit] = (dn[x.date + '　' + x.unit] || 0) + 1; });
   let h = '<div class="card"><div class="row"><button class="btn sm" onclick="phqClose()">← 返回</button><h2 style="margin:0">上傳日報照片</h2></div><p class="small muted">可以一次選<b>好幾天、不同施工單位</b>的照片，最多 ' + PHQ_MAX + ' 張，系統會依日期和施工單位分成一天一份。沒有寫數量的頁可以不拍；拍的時候請拍正、整張入鏡、字要清楚。</p>' +
     '<label for="phF">' + (Q.ph.length ? '再加照片' : '照片') + '</label><input type="file" id="phF" class="inp" accept="image/*" multiple onchange="phPick(this)"' + dis + '>' +
     (ai ? '' : '<div class="banner info" style="margin-top:12px">自動讀取照片還沒啟用，請自己填每張照片的日期和施工單位，再逐份看著照片填數量。' + (isAdmin() ? '要啟用請到「系統設定 → 照片辨識」。' : '要啟用請聯絡管理員。') + '</div>') +
     (!sorted && live.length ? '<div class="row" style="margin-top:10px">' + live.map((x, i) => '<span><img class="phm" src="' + x.th + '" alt="照片 ' + (i + 1) + '" onclick="phqBig(' + x.id + ')"><br><button class="btn sm"' + dis + ' onclick="phqDrop(' + x.id + ')">移除</button></span>').join('') + '</div>' : '') +
-    '<div class="row end" style="margin-top:14px"><span class="small" id="phqP">' + (Q.busy === 'load' ? '處理照片中…' : Q.busy === 'read' ? '讀取中 ' + Q.now + '／' + Q.tot + ' 張，請不要關閉網頁…' : live.length ? live.length + ' 張照片' : '') + '</span>' + (sorted ? '' : '<button class="btn' + (ai ? '' : ' pri') + '"' + (live.length && !bz ? '' : ' disabled') + ' onclick="PHQ.man=true;render()">人工對照</button>') + (ai && (un.length || !live.length) ? '<button class="btn pri" id="phB"' + (un.length && !bz ? '' : ' disabled') + ' onclick="phRead()">' + (sorted ? '繼續讀取 ' + un.length + ' 張' : '讀取照片') + '</button>' : '') + '</div></div>';
+    '<div class="row end" style="margin-top:14px"><span class="small" id="phqP">' + (Q.busy === 'load' ? '處理照片中…' : Q.busy === 'read' ? phqMsg(Q) : live.length ? live.length + ' 張照片' : '') + '</span>' + (sorted ? '' : '<button class="btn' + (ai ? '' : ' pri') + '"' + (live.length && !bz ? '' : ' disabled') + ' onclick="PHQ.man=true;render()">人工對照</button>') + (ai && (un.length || !live.length) ? '<button class="btn pri" id="phB"' + (un.length && !bz ? '' : ' disabled') + ' onclick="phRead()">' + (sorted ? '繼續讀取 ' + un.length + ' 張' : '讀取照片') + '</button>' : '') + '</div></div>';
   if (!sorted) return h;
   if (lost.length) h += '<div class="card"><h2 style="margin-top:0">請補日期或施工單位 <span class="small muted" style="font-weight:400">' + lost.length + ' 張</span></h2><div class="phcs">' + lost.map(card).join('') + '</div></div>';
-  h += gs.map(g => { const P = bz ? null : phBuild(g), n = P ? phAskN(P) : 0, d = dlFind(g.date, g.unit), un2 = ai ? g.ph.filter(x => !x.res).length : 0; return '<div class="card"><div class="row"><h2 style="margin:0">' + esc(g.date) + '（' + dlWeek(g.date) + '）　' + esc(g.unit) + '</h2><span class="small muted">' + g.ph.length + ' 張</span>' + (d ? '<span class="chip">已有日報，會補進去</span>' : '') + (un2 && g.ph.length > un2 ? '<span class="chip bad">' + un2 + ' 張還沒讀到</span>' : '') + '<span class="sp"></span>' + (P && P.mode === 'ai' ? (n ? '<span class="chip warn">' + n + ' 項要確認</span>' : '<span class="chip ok">數量不用再確認</span>') : '') + '<button class="btn pri sm"' + dis + ' onclick="phqGo(\'' + esc(g.key) + '\')">核對這一天</button></div><div class="phcs" style="margin-top:10px">' + g.ph.map(card).join('') + '</div></div>'; }).join('');
+  if (Q.busy === 'read' && gs.length) h += '<p class="small muted">已讀好的可以先核對。同一天如果還有照片沒讀完，之後會另外列出，再補進同一份日報。</p>';
+  h += gs.map(g => { const ing = Q.busy === 'read', P = Q.busy === 'load' ? null : phBuild(g), n = P ? phAskN(P) : 0, d = dlFind(g.date, g.unit), un2 = ai ? g.ph.filter(x => !x.res).length : 0, dsG = Q.busy === 'load' || ing && un2 ? ' disabled' : ''; return '<div class="card"><div class="row"><h2 style="margin:0">' + esc(g.date) + '（' + dlWeek(g.date) + '）　' + esc(g.unit) + '</h2><span class="small muted">' + g.ph.length + ' 張</span>' + (d ? '<span class="chip">已有日報，會補進去</span>' : '') + (un2 && g.ph.length > un2 ? '<span class="chip bad">' + un2 + ' 張還沒讀到</span>' : '') + '<span class="sp"></span>' + (P && P.mode === 'ai' ? (n ? '<span class="chip warn">' + n + ' 項要確認</span>' : g.ph.some(x => x.res && x.res.lite) ? '<span class="chip warn">請對照片確認數量</span>' : '<span class="chip ok">數量不用再確認</span>') : '') + '<button class="btn pri sm"' + dsG + ' onclick="phqGo(\'' + esc(g.key) + '\')">核對這一天</button></div><div class="phcs" style="margin-top:10px">' + g.ph.map(card).join('') + '</div></div>'; }).join('');
   if (Object.keys(dn).length) h += '<div class="card"><h2 style="margin-top:0">已存成日報</h2>' + Object.keys(dn).sort().map(k => '<div style="padding:4px 0"><span class="chip ok">完成</span> ' + esc(k) + '　<span class="small muted">' + dn[k] + ' 張</span></div>').join('') + '</div>';
   return h;
 }
