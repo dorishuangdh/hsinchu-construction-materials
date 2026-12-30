@@ -306,7 +306,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-30.6';   // 前端版本
+const APP_VER = '2026-12-30.7';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -5232,8 +5232,9 @@ function baByNo(R) {
   return Object.keys(o).map(k => { const x = o[k]; x.fa = Math.round(x.f * x.p); x.a = Math.round(x.q * x.p); return x; }).sort((a, b) => ctCmp(a.no, b.no));
 }
 const baSumAmt = R => baByNo(R).reduce((a, x) => a + x.a, 0);
-/** 安衛環設施費用：材料請款另外加上，以總金額計算後四捨五入到元 */
-const sfRate = m => m ? num(D.safetyRate) : 0, baFee = (v, m) => Math.round(Math.round(v) * sfRate(m)), baNet = (v, m) => Math.round(v) + baFee(v, m), baRateT = () => baR(num(D.safetyRate) * 100) + '%';
+/** 安衛環設施費用（只加在材料請款）：合約一式金額 ×（本期材料金額 ÷ 合約總計），四捨五入到元 */
+const sfOn = m => !!(m && D.safety && num(D.safety.total) > 0), sfPart = v => v / num(D.safety.total), sfT = v => (Math.round(sfPart(v) * 1e5) / 1e3).toFixed(3) + '%';
+const baFee = (v, m) => sfOn(m) ? Math.round(num(D.safety.fee) * sfPart(v)) : 0, baNet = (v, m) => Math.round(v) + baFee(v, m);
 const baKind = () => PAGE === 'billwork' ? 'w' : 'm';   // 材料與施工分成兩頁申請
 PAGES.billing = () => baPage('m');
 PAGES.billwork = () => baPage('w');
@@ -5340,17 +5341,17 @@ function baSync() {
     if (x.bs) { const P = {}; baPlan(x).forEach(p => { P[p.it.b.批次ID] = p.take; }); x.bs.forEach(y => { const s = d.querySelector('[data-b="' + y.b.批次ID + '"]'), t = P[y.b.批次ID] || 0, l = baR(y.remU - t); if (s) s.innerHTML = c.err || BA.off.has(y.b.批次ID) ? '' : t ? '這次請 <b>' + fmtN(t) + '</b>' + (l > 0.01 ? '，剩 ' + fmtN(l) + ' 未請' : '') : '這次不請'; }); } });
 }
 /** 頁面上方的預估總額 */
-function baAmtSync() { const e = $('#baAmt'); if (!e) return; const R = baCollect(); const m = baKind() === 'm', v = R.err ? 0 : baSumAmt(R); e.textContent = R.err ? '—' : baNT(baNet(v, m)); $('#baAmtS').textContent = (!R.err && sfRate(m) ? '材料 ' + baNT(v) + '，加安衛環設施費 ' + baRateT() + '（' + baNT(baFee(v, m)) + '）。' : '') + '依合約單價估算，不含稅'; }
+function baAmtSync() { const e = $('#baAmt'); if (!e) return; const R = baCollect(); const m = baKind() === 'm', v = R.err ? 0 : baSumAmt(R); e.textContent = R.err ? '—' : baNT(baNet(v, m)); $('#baAmtS').textContent = (!R.err && sfOn(m) ? '材料 ' + baNT(v) + '（佔合約總計 ' + sfT(v) + '），加安衛環設施費 ' + baNT(baFee(v, m)) + '。' : '') + '依合約單價估算，不含稅'; }
 /** 預覽：所有筆數與金額。只在畫面上看，不匯出 */
 function baPreview() {
   const kd = baKind(), R = baCollect(); if (R.err) return toast(R.err, 'err'); if (!R.mats.length && !R.work.length) return toast('請填本次請款數量', 'err');
-  const L = baByNo(R), m = kd === 'm', cut = m && L.some(x => x.r < 1), nop = L.filter(x => !x.p).map(x => x.no), sum = L.reduce((a, x) => a + x.a, 0), fs = L.reduce((a, x) => a + x.fa, 0), ok = m ? 'billwork' : 'billing', R2 = can(ok) ? baCollect(m ? 'w' : 'm') : null, s2 = R2 && !R2.err ? baNet(baSumAmt(R2), !m) : 0, net = baNet(sum, m), fee = sfRate(m) > 0, tr = (t, g, c) => '<tr' + (c ? ' class="' + c + '"' : '') + '><td>' + t + '</td>' + (cut ? '<td class="num">' + g(fs) + '</td>' : '') + '<td class="num">' + g(sum) + '</td></tr>';
+  const L = baByNo(R), m = kd === 'm', cut = m && L.some(x => x.r < 1), nop = L.filter(x => !x.p).map(x => x.no), sum = L.reduce((a, x) => a + x.a, 0), fs = L.reduce((a, x) => a + x.fa, 0), ok = m ? 'billwork' : 'billing', R2 = can(ok) ? baCollect(m ? 'w' : 'm') : null, s2 = R2 && !R2.err ? baNet(baSumAmt(R2), !m) : 0, net = baNet(sum, m), fee = sfOn(m), tr = (t, g, c) => '<tr' + (c ? ' class="' + c + '"' : '') + '><td>' + t + '</td>' + (cut ? '<td class="num">' + g(fs) + '</td>' : '') + '<td class="num">' + g(sum) + '</td></tr>';
   const sub = x => m ? x.bs.map(b => '進場 ' + esc(b.d.slice(5).replace('-', '/')) + (x.names.length > 1 ? '　' + esc(b.nm) : '') + '　' + fmtN(b.f) + (x.r < 1 ? ' → ' + fmtN(b.q) : '')).join('<br>') : esc(baShort(x.pl || []));
-  openModal('<h2>' + (m ? '材料' : '施工') + '請款預覽</h2>' + (m ? '<table class="bapv"><thead><tr><th></th>' + (cut ? '<th class="num">全請</th><th class="num">打八折後</th>' : '<th class="num">本次請款（全請）</th>') + '</tr></thead><tbody>' + tr('材料金額總計', baNT) + (fee ? tr('加安衛環設施費 ' + baRateT(), v => '＋' + baNT(baFee(v, m))) + tr('請款金額合計', v => '<b>' + baNT(baNet(v, m)) + '</b>', 'net') : '') + '</tbody></table>' : '<div class="basum" style="margin:0 0 12px;border-top:0;padding-top:0"><div><span>本次請款總計</span><b style="font-size:24px">' + baNT(sum) + '</b></div></div>') + '<p class="small muted">共 ' + L.length + ' 項。金額只在這裡顯示，匯出的清單不含金額。</p>' +
+  openModal('<h2>' + (m ? '材料' : '施工') + '請款預覽</h2>' + (m ? '<table class="bapv"><thead><tr><th></th>' + (cut ? '<th class="num">全請</th><th class="num">打八折後</th>' : '<th class="num">本次請款（全請）</th>') + '</tr></thead><tbody>' + tr('材料金額總計', baNT) + (fee ? tr('佔合約總計', sfT, 'muted') + tr('加安衛環設施費', v => '＋' + baNT(baFee(v, m))) + tr('請款金額合計', v => '<b>' + baNT(baNet(v, m)) + '</b>', 'net') : '') + '</tbody></table>' : '<div class="basum" style="margin:0 0 12px;border-top:0;padding-top:0"><div><span>本次請款總計</span><b style="font-size:24px">' + baNT(sum) + '</b></div></div>') + '<p class="small muted">共 ' + L.length + ' 項。金額只在這裡顯示，匯出的清單不含金額。</p>' +
     '<div class="tbl" style="max-height:50vh;overflow:auto"><table class="small"><thead><tr><th class="num">項次</th><th>項目</th>' + (cut ? '<th class="num">全請數量</th><th class="num">八折後數量</th>' : '<th class="num">請款數量</th>') + '<th class="num">單價</th>' + (cut ? '<th class="num">全請金額</th><th class="num">八折後金額</th>' : '<th class="num">金額</th>') + '</tr></thead><tbody>' +
     L.map(x => { const u = ' ' + esc(x.u), n = v => x.p ? fmtN(v) : '—'; return '<tr><td class="num"><b>' + esc(x.no) + '</b></td><td style="min-width:190px">' + esc(ctName(ctItem(x.no)).replace(/^產品，/, '')) + (m && x.r === 1 && cut ? ' <span class="chip ok">已核准・全請</span>' : '') + '<div class="onm">' + (cut && x.r < 1 ? '八折後 ' : '') + '<b>' + (x.p ? baNT(x.a) : '單價未填') + '</b></div><div class="muted">' + sub(x) + '</div></td>' + (cut ? '<td class="num">' + fmtN(x.f) + u + '</td>' : '') + '<td class="num">' + fmtN(x.q) + u + '</td><td class="num">' + (x.p ? fmtN(x.p) : '<span style="color:var(--bad)">未填</span>') + '</td>' + (cut ? '<td class="num muted">' + n(x.fa) + '</td>' : '') + '<td class="num"><b>' + n(x.a) + '</b></td></tr>'; }).join('') +
     '<tr><td></td><td><b>總計</b></td>' + (cut ? '<td></td>' : '') + '<td></td><td></td>' + (cut ? '<td class="num muted">' + fmtN(fs) + '</td>' : '') + '<td class="num"><b style="font-size:15px">' + fmtN(sum) + '</b></td></tr></tbody></table></div>' +
-    '<div class="basum">' + (cut ? '<div class="muted"><span>打八折保留，核准後補請' + (fee ? '（含安衛環設施費）' : '') + '</span><span>' + baNT(baNet(fs, m) - net) + '</span></div>' : '') + (s2 > 0.5 ? '<div class="muted"><span>' + (m ? '施工' : '材料') + '請款（另一頁目前可請' + (!m && num(D.safetyRate) ? '，含安衛環設施費' : '') + '）</span><span>' + baNT(s2) + '</span></div><div><span>材料＋施工合計</span><b>' + baNT(net + s2) + '</b></div>' : '') + '</div><p class="small muted">依合約單價估算，不含稅。' + (fee ? '各項目金額不含安衛環設施費。' : '') + (cut ? '以盞、只、組計的項目，打折後捨去小數。' : '') + (nop.length ? '<b style="color:var(--bad)">第 ' + esc(nop.join('、')) + ' 項沒有單價，沒算進總計。</b>' : '') + '</p><div class="row end"><button class="btn pri" onclick="closeModal()">關閉</button></div>', true);
+    '<div class="basum">' + (cut ? '<div class="muted"><span>打八折保留，核准後補請' + (fee ? '（含安衛環設施費）' : '') + '</span><span>' + baNT(baNet(fs, m) - net) + '</span></div>' : '') + (s2 > 0.5 ? '<div class="muted"><span>' + (m ? '施工' : '材料') + '請款（另一頁目前可請' + (!m && sfOn(true) ? '，含安衛環設施費' : '') + '）</span><span>' + baNT(s2) + '</span></div><div><span>材料＋施工合計</span><b>' + baNT(net + s2) + '</b></div>' : '') + '</div><p class="small muted">依合約單價估算，不含稅。' + (fee ? '安衛環設施費＝合約金額 ' + baNT(D.safety.fee) + ' × 本期材料佔合約總計（' + baNT(D.safety.total) + '，含施工費與材料費）的比例；各項目金額不含這筆費用。' : '') + (cut ? '以盞、只、組計的項目，打折後捨去小數。' : '') + (nop.length ? '<b style="color:var(--bad)">第 ' + esc(nop.join('、')) + ' 項沒有單價，沒算進總計。</b>' : '') + '</p><div class="row end"><button class="btn pri" onclick="closeModal()">關閉</button></div>', true);
 }
 AFTER.billing = AFTER.billwork = () => { if (UI.wbT !== 'done') baSync(); };
 /** 勾選或取消批次：這組的數量重新預填 */
@@ -5372,7 +5373,7 @@ async function baDo() {
   if (R.err) return toast(R.err, 'err'); if (!R.mats.length && !R.work.length) return toast('請填本次請款數量', 'err'); if (!date || date > today()) return toast('請款日期不正確', 'err');
   const F = {}, S = {}, add = (t, n, q) => { const k = t + '|' + n; S[k] = baR((S[k] || 0) + q); }; R.mats.forEach(p => Object.keys(p.al).forEach(n => { add('材料', n, p.aal[n] || 0); F[n] = baR((F[n] || 0) + p.al[n]); })); R.work.forEach(w => add('施工', w.no, w.q));
   const lefts = R.mats.filter(p => p.it.remU - p.take > 0.01);
-  if (!(await ask('標記這次請款？', { html: '<div class="tbl" style="max-height:50vh;overflow:auto"><table class="small"><tbody>' + Object.keys(S).map(k => { const a = k.split('|'); return '<tr><td style="white-space:nowrap">' + a[0] + '</td><td class="num"><b>' + esc(a[1]) + '</b></td><td>' + esc(ctName(ctItem(a[1]))) + '</td><td class="num">' + (a[0] === '材料' && Math.abs(F[a[1]] - S[k]) > 0.001 ? '<span class="muted">' + fmtN(F[a[1]]) + ' × 80% ＝ </span>' : '') + '<b>' + fmtN(S[k]) + '</b> ' + esc(ctItem(a[1]).單位) + '</td></tr>'; }).join('') + '</tbody></table></div>' + (D.prices ? '<p style="text-align:right">預估金額' + (sfRate(!!R.mats.length) ? '（含安衛環設施費 ' + baRateT() + '）' : '') + ' <b>' + baNT(baNet(baSumAmt(R), !!R.mats.length)) + '</b></p>' : '') + (lefts.length ? '<p class="small" style="color:#8a5a00">有 ' + lefts.length + ' 批沒請完。審核中的批次請款後，剩餘的要等送審核准或合約修改才能再請，會列在「待二次請款」。</p>' : ''), ok: '確定請款' }))) return;
+  if (!(await ask('標記這次請款？', { html: '<div class="tbl" style="max-height:50vh;overflow:auto"><table class="small"><tbody>' + Object.keys(S).map(k => { const a = k.split('|'); return '<tr><td style="white-space:nowrap">' + a[0] + '</td><td class="num"><b>' + esc(a[1]) + '</b></td><td>' + esc(ctName(ctItem(a[1]))) + '</td><td class="num">' + (a[0] === '材料' && Math.abs(F[a[1]] - S[k]) > 0.001 ? '<span class="muted">' + fmtN(F[a[1]]) + ' × 80% ＝ </span>' : '') + '<b>' + fmtN(S[k]) + '</b> ' + esc(ctItem(a[1]).單位) + '</td></tr>'; }).join('') + '</tbody></table></div>' + (D.prices ? '<p style="text-align:right">預估金額' + (sfOn(!!R.mats.length) ? '（含安衛環設施費 ' + baNT(baFee(baSumAmt(R), true)) + '）' : '') + ' <b>' + baNT(baNet(baSumAmt(R), !!R.mats.length)) + '</b></p>' : '') + (lefts.length ? '<p class="small" style="color:#8a5a00">有 ' + lefts.length + ' 批沒請完。審核中的批次請款後，剩餘的要等送審核准或合約修改才能再請，會列在「待二次請款」。</p>' : ''), ok: '確定請款' }))) return;
   const b = $('#wbB'); if (b) b.disabled = true;
   try {
     const d = await call('billApply', { date: date, no: no, mats: R.mats.map(p => ({ batchId: p.it.b.批次ID, qty: baTake(p.x, p.it, p.act), uq: p.act, al: p.aal, fal: p.al, rate: p.x.r })), work: R.work.map(w => ({ no: w.no, qty: w.q })) });
@@ -5387,13 +5388,12 @@ function baHist(kd) {
   return Object.keys(o).map(k => o[k]).sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(a.no, 'zh-Hant', { numeric: true }));
 }
 function baDoneHtml(H) {
-  const ALL = baHist();
   const sel = UI.wbSel || (UI.wbSel = new Set()), iv = x => String(x.ivDate || x.開票日期 || '').trim();
   if (!H.length) return '<div class="card empty">還沒有請款紀錄</div>';
   const cb = (k, done) => done ? '' : '<input type="checkbox" aria-label="選取" style="width:18px;height:18px"' + (sel.has(k) ? ' checked' : '') + ' onchange="this.checked?UI.wbSel.add(\'' + k + '\'):UI.wbSel.delete(\'' + k + '\');render()">';
   const tail = (d, n, k) => '<td>' + (d ? '<span class="chip ok">已開發票</span><div class="small muted">' + esc([d, n].filter(Boolean).join('・')) + '</div>' : '<span class="chip">未開票</span>') + '</td><td>' + (d ? '' : '<button class="btn sm" onclick="baUndo(\'' + k + '\')">取消</button>') + '</td></tr>';
   return '<div class="card"><div class="row"><span class="small muted">已開發票的不能取消。尚未開票的可勾選後標記。</span><span class="sp"></span><button class="btn pri sm"' + (sel.size ? '' : ' disabled') + ' onclick="baInv()">標記已開發票（' + sel.size + '）</button></div></div>' +
-    H.map((h, i) => '<div class="card"><div class="row"><h2 style="margin:0">' + esc(h.date) + '　' + esc(h.no || '（未填單號）') + '</h2><span class="sp"></span>' + (ALL.some(x => x.date === h.date && x.no === h.no && x.mats.length && x.work.length) ? '<button class="btn sm" onclick="baExportHist(' + i + ',1)">材料＋施工合併匯出</button>' : '') + '<button class="btn sm" onclick="baExportHist(' + i + ')">匯出請款清單</button></div><div class="tbl" style="margin-top:8px"><table><thead><tr><th style="width:34px"></th><th>類別</th><th>項目</th><th>合約項次</th><th class="num">請款數量</th><th>發票</th><th></th></tr></thead><tbody>' +
+    H.map((h, i) => '<div class="card"><div class="row"><h2 style="margin:0">' + esc(h.date) + '　' + esc(h.no || '（未填單號）') + '</h2><span class="sp"></span>' + '<button class="btn sm" onclick="baExportHist(' + i + ')">匯出請款清單</button></div><div class="tbl" style="margin-top:8px"><table><thead><tr><th style="width:34px"></th><th>類別</th><th>項目</th><th>合約項次</th><th class="num">請款數量</th><th>發票</th><th></th></tr></thead><tbody>' +
       h.mats.map(r => { const k = 'm|' + r.b.批次ID + '|' + r.x.id, u = isW(r.m) ? 'kg' : useUnit(r.m); return '<tr><td>' + cb(k, iv(r.x)) + '</td><td style="white-space:nowrap">材料</td><td>' + esc(label(r.m)) + '<div class="small muted">進場 ' + esc(r.b.進場日期) + '</div></td><td class="small">' + (r.x.al ? Object.keys(r.x.al).sort(ctCmp).map(n => '第 ' + esc(n) + ' 項 ' + fmtN(r.x.al[n])).join('<br>') : '<span class="muted">未拆項次</span>') + '</td><td class="num"><b>' + fmtN(baR(r.u)) + ' ' + esc(u) + '</b>' + (num(r.x.r) > 0 && num(r.x.r) < 1 ? '<div class="small muted">全請 ' + fmtN(baR(billF(r.m, r.x))) + ' × ' + baPct(num(r.x.r)) + '</div>' + (r.x.nt ? '<div class="small muted">' + esc(r.x.nt) + '</div>' : '') : r.x.fu != null && billF(r.m, r.x) < r.u - 0.01 ? '<div class="small muted">含補請 ' + fmtN(baR(r.u - billF(r.m, r.x))) + '</div>' : '') + '</td>' + tail(iv(r.x), r.x.ivNo, k); }).join('') +
       h.work.slice().sort((a, b) => ctCmp(a.項次, b.項次)).map(r => { const c = ctItem(r.項次), k = 'w|' + r.紀錄ID; return '<tr><td>' + cb(k, iv(r)) + '</td><td style="white-space:nowrap">施工</td><td>' + esc(c ? ctName(c) : '') + '</td><td class="small">第 ' + esc(r.項次) + ' 項</td><td class="num"><b>' + fmtN(r.數量) + ' ' + esc(c ? c.單位 : '') + '</b></td>' + tail(iv(r), r.發票號碼, k); }).join('') + '</tbody></table></div></div>').join('');
 }
@@ -5413,50 +5413,51 @@ async function baInvDo() {
 /** 通用匯出表：標題＋一到多個區塊（同一組欄位） */
 function xlTable(title, heads, W, blocks) {
   const row = (k, ht, cs) => '<row r="' + k + '" ht="' + ht + '" customHeight="1">' + cs + '</row>', L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  let x = '', k = 1; const n = heads.length, mg = [];
+  let x = '', k = 1; const n = heads.length, mg = [], brk = [];
     const line = (vals, s, ht) => { x += row(k, ht, vals.map((v, i) => dlC(L[i] + k, s[i], v)).join('')); k++; };
     x += row(k, 26, dlC('A1', 'TT', 'DA-A057 達昌　' + title)); k++;
-    blocks.forEach(b => { x += row(k, 24, dlC('A' + k, 'TT', b.t)); k++; line(b.h || heads, heads.map(() => 'BD'), 22);
-      if (!b.rows.length) { line(['無'].concat(Array(n - 1).fill('')), heads.map(() => 2), 22); } b.rows.forEach(r => line(r, b.s, 30)); x += row(k, 10, ''); k++; });
+    blocks.forEach((b, bi) => { if (bi && k + b.rows.length > 24) brk.push(k - 1); x += row(k, 24, dlC('A' + k, 'TT', b.t)); k++; line(b.h || heads, heads.map(() => 'BD'), 22);
+      if (!b.rows.length) { line(['無'].concat(Array(n - 1).fill('')), heads.map(() => 2), 22); } b.rows.forEach(r => line(r, b.s, 30)); for (let j = 0; j < (bi < blocks.length - 1 ? 2 : 1); j++) { x += row(k, 18, ''); k++; } });
     x = x.replace(/s="(WE|BD|NM|TT)"/g, (m, t) => 's="' + DL_XF[t] + '"');
-    return { last: k - 1, titles: '$1:$1', cols: L[n - 1], xml: DL_NS + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>' + W.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols><sheetData>' + x + '</sheetData><printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>第 &amp;P 頁，共 &amp;N 頁</oddFooter></headerFooter></worksheet>' };
+    return { last: k - 1, titles: '$1:$1', cols: L[n - 1], xml: DL_NS + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>' + W.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols><sheetData>' + x + '</sheetData><printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>第 &amp;P 頁，共 &amp;N 頁</oddFooter></headerFooter>' + (brk.length ? '<rowBreaks count="' + brk.length + '" manualBreakCount="' + brk.length + '">' + brk.map(r => '<brk id="' + r + '" max="16383" man="1"/>').join('') + '</rowBreaks>' : '') + '</worksheet>' };
 }
 const baNoSheet = out => ({ name: '待合約新增', sheet: xlTable('已完成、現在不能請款', ['序號', '類別', '項目', '名稱', '規格／施工區域', '數量', '單位', '原因'], [6, 8, 16, 38, 30, 13, 7, 34], [{ t: '已完成、但不在合約範圍或超過合約數量（本次不請款）', rows: out.map((o, i) => [i + 1, o.t, o.cat, o.name, o.spec, baR(o.q), o.u, o.why]), s: [2, 2, 'NM', 'NM', 'NM', 'BD', 2, 'NM'] }]) });
-/** 一列：{no, cat, name, spec, at, q, u, note}；給外部單位看：不列金額、合約數量與累計 */
-function baSheets(title, mats, work, out, kd) {
+const baByCt = (a, b) => ctCmp(a.no, b.no) || String(a.at).localeCompare(String(b.at)), baCat = no => { const m = (ctLinks()[no] || [])[0]; return m ? grp(m) : (ctItem(no) || {}).對應大項目 || ''; };
+/** 材料、施工一律依合約項次遞增；材料與施工列在同一張工作表（材料在上）。一列：{no, cat, name, spec, at, q, u, note}；給外部單位看：不列金額、合約數量與累計 */
+function baSheets(title, mats, work, out) {
+  mats = mats.slice().sort(baByCt); work = work.slice().sort(baByCt);
   const nz = n => /^\d+$/.test(n) ? Number(n) : n, f = (r, i) => [i + 1, nz(r.no), r.cat, r.name, r.spec, r.at, baR(r.q), r.u, r.note];
   const H = at => ['序號', '合約項次', '項目', '名稱', '規格', at, '本次請款', '單位', '備註'], s = [2, 2, 'NM', 'NM', 'NM', 2, 'BD', 2, 'NM'], W = [6, 9, 15, 38, 26, 14, 13, 7, 40];
-  if (mats.length) {   // 材料：第一張全請、第二張打折後；施工不打折，合併匯出時兩張都附
+  if (mats.length) {   // 第一張：可以全請的數量（材料全請＋施工）；第二張：材料打折後的本次請款
     const fr = mats.filter(r => r.full > 0.001), g = (r, i) => [i + 1, nz(r.no), r.cat, r.name, r.spec, r.at, r.full > 0.001 ? baR(r.full) : '', r.bk > 0.001 && !(r.full > 0.001) ? '補請' : baPct(r.r), baR(r.q), r.u, r.r < 1 ? (r.nt || '送審審核中') + '，保留 ' + fmtN(baR(r.full - r.q)) : r.bk > 0.001 ? '送審已核准，補請保留 ' + fmtN(r.bk) : ''];
-    const wk = both => both ? [{ t: '施工請款項目（不打折）', h: H('施工區域'), rows: work.map(f), s: s }] : [], wk2 = both => both ? [{ t: '施工請款項目（不打折）', h: H2('施工區域'), rows: work.map((r, i) => [i + 1, nz(r.no), r.cat, r.name, r.spec, r.at, baR(r.q), '100%', baR(r.q), r.u, r.note]), s: s2 }] : [];
     const H2 = at => ['序號', '合約項次', '項目', '名稱', '規格', at, '全請數量', '請款比例', '本次請款', '單位', '備註'], s2 = [2, 2, 'NM', 'NM', 'NM', 2, 2, 2, 'BD', 2, 'NM'];
-    const HF = ['序號', '合約項次', '項目', '名稱', '規格', '進場日期', '全請數量', '單位', '備註'];
-    return [{ name: '全請數量', sheet: xlTable(title + '　全請數量', HF, W, [{ t: '材料請款項目（全請數量，未打折）', rows: fr.map((r, i) => f(Object.assign({}, r, { q: r.full }), i)), s: s }].concat(wk(!kd))) },
-      { name: '打折後請款', sheet: xlTable(title + '　打折後請款數量', H2('進場日期'), [6, 9, 15, 36, 25, 14, 13, 10, 13, 7, 40], [{ t: '材料請款項目（送審審核中 80%，已核准 100%）', rows: mats.map(g), s: s2 }].concat(wk2(!kd))) },
+    const HF = at => ['序號', '合約項次', '項目', '名稱', '規格', at, '全請數量', '單位', '備註'];
+    return [{ name: '全請數量', sheet: xlTable(title + '　全請數量', HF('進場日期'), W, [{ t: '材料請款項目（全請數量，未打折）', rows: fr.map((r, i) => f(Object.assign({}, r, { q: r.full }), i)), s: s }].concat(work.length ? [{ t: '施工請款項目', h: HF('施工區域'), rows: work.map(f), s: s }] : [])) },
+      { name: '打折後請款', sheet: xlTable(title + '　打折後請款數量', H2('進場日期'), [6, 9, 15, 36, 25, 14, 13, 10, 13, 7, 40], [{ t: '材料請款項目（送審審核中 80%，已核准 100%）', rows: mats.map(g), s: s2 }]) },
       baNoSheet(out)];
   }
-  return [{ name: '請款項目列表', sheet: xlTable(title, H('進場'), W, [{ t: '材料請款項目', h: H('進場日期'), rows: mats.map(f), s: s }, { t: '施工請款項目', h: H('施工區域'), rows: work.map(f), s: s }].filter((x, i) => !kd || i === (kd === 'm' ? 0 : 1))) },
+  return [{ name: '請款項目列表', sheet: xlTable(title, H('施工區域'), W, [{ t: '施工請款項目', h: H('施工區域'), rows: work.map(f), s: s }]) },
     baNoSheet(out)];
 }
 const baShort = p => p.map(x => x.replace(/管理大樓|變電站|電氣機房/g, '')).join('、');
-function baExportDraft() {
-  const R = baCollect(); if (R.err) return toast(R.err, 'err'); if (!R.mats.length && !R.work.length) return toast('請填本次請款數量', 'err');
+function baExportDraft() {   // 不論在哪一頁按，都包含材料與施工（兩頁目前勾選的內容）
+  const pt = [can('billing') && baCollect('m'), can('billwork') && baCollect('w')].filter(Boolean), R = { err: (pt.find(x => x.err) || {}).err || '', mats: [].concat(...pt.map(x => x.mats)), work: [].concat(...pt.map(x => x.work)), M: [].concat(...pt.map(x => x.M)) }; if (R.err) return toast(R.err, 'err'); if (!R.mats.length && !R.work.length) return toast('請填本次請款數量', 'err');
   const mats = [], left = (p, first) => { const l = baR(p.it.remU - p.take); return first && l > 0.01 ? '本批剩 ' + fmtN(l) + ' ' + p.x.u + ' 未請款' : ''; };
   R.mats.forEach(p => Object.keys(p.al).sort(ctCmp).forEach((n, i, a) => mats.push({ no: n, cat: grp(p.it.m), name: p.it.m.名稱, spec: p.it.m.規格, at: p.it.b.進場日期, q: p.aal[n] || 0, full: baR(p.al[n] * (1 - p.bk / p.act)), r: p.x.r, bk: baR((p.aal[n] || 0) * p.bk / p.act), u: p.x.u, note: left(p, i === a.length - 1) })));
   const sel = {}; R.mats.forEach(p => { sel[p.it.b.批次ID] = 1; }); const skip = [].concat(...R.M.map(x => x.bs.filter(y => !sel[y.b.批次ID]).map(y => ({ x: x, y: y }))));
-  const kd = baKind(), KN = kd === 'm' ? '材料' : '施工', O = baOut(matGroups(), wbGroups()).filter(o => o.t === KN).concat(skip.filter(s => s.x.room > 0.001 && s.x.avail <= s.x.room + 0.01).map(s => ({ t: '材料', cat: grp(s.y.m), name: s.y.m.名稱, spec: s.y.m.規格 + '　進場 ' + s.y.b.進場日期, q: s.y.remU, u: s.x.u, why: '本次未勾選，留待下次' })));
-  const work = R.work.map(w => ({ no: w.no, cat: '', name: ctName(ctItem(w.no)).replace(/^產品，/, ''), spec: '', at: baShort(w.x.places), q: w.q, u: w.x.u, note: (l => l > 0.01 && w.no === R.work.filter(y => y.x === w.x).slice(-1)[0].no ? '查驗完成剩 ' + fmtN(l) + ' ' + w.x.u + ' 未請款' : '')(baR(w.x.has - baCheck(w.x).sum)) }));
-  dlDownload(baSheets(KN + '請款清單（申請前）　' + ($('#wbD').value || today()) + '　' + ($('#wbN').value.trim()), mats, work, O, kd), KN + '請款清單_' + ($('#wbD').value || today()) + (($('#wbN').value.trim() && '_' + $('#wbN').value.trim().replace(/[\\/:*?"<>|]/g, '')) || '') + '_申請前');
+  const O = baOut(matGroups(), wbGroups()).filter(o => can(o.t === '材料' ? 'billing' : 'billwork')).concat(skip.filter(s => s.x.room > 0.001 && s.x.avail <= s.x.room + 0.01).map(s => ({ t: '材料', cat: grp(s.y.m), name: s.y.m.名稱, spec: s.y.m.規格 + '　進場 ' + s.y.b.進場日期, q: s.y.remU, u: s.x.u, why: '本次未勾選，留待下次' })));
+  const work = R.work.map(w => ({ no: w.no, cat: baCat(w.no), name: ctName(ctItem(w.no)).replace(/^產品，/, ''), spec: '', at: baShort(w.x.places), q: w.q, u: w.x.u, note: (l => l > 0.01 && w.no === R.work.filter(y => y.x === w.x).slice(-1)[0].no ? '查驗完成剩 ' + fmtN(l) + ' ' + w.x.u + ' 未請款' : '')(baR(w.x.has - baCheck(w.x).sum)) }));
+  dlDownload(baSheets('請款清單（申請前）　' + ($('#wbD').value || today()) + '　' + ($('#wbN').value.trim()), mats, work, O), '請款清單_' + ($('#wbD').value || today()) + (($('#wbN').value.trim() && '_' + $('#wbN').value.trim().replace(/[\\/:*?"<>|]/g, '')) || '') + '_申請前');
 }
-function baExportHist(i, both) {
-  const kd = baKind(), h0 = baHist(kd)[i], H = both ? baHist() : baHist(kd); if (both) i = H.findIndex(x => x.date === h0.date && x.no === h0.no);
+function baExportHist(i) {
+  const kd = baKind(), h0 = baHist(kd)[i], H = baHist(can('billing') && can('billwork') ? undefined : kd); i = H.findIndex(x => x.date === h0.date && x.no === h0.no);
   const h = H[i], upto = H.slice(i), cum = {}, q = n => ctItem(n) && ctItem(n).合約數量 !== '' ? num(ctItem(n).合約數量) : '';
   // 早期沒拆項次的請款：依項次順序補滿（要從最早的申請開始算）
   upto.slice().reverse().forEach(o => { o.mats.forEach(r => { const al = r.x.al || (r._al = (() => { const nos = isW(r.m) ? (D.contracts || []).filter(c => c.對應大項目 === WCAT).map(c => c.項次) : qGroup(matNos(r.m)), a = {}; let l = r.u; nos.forEach((n, j) => { const t = j === nos.length - 1 ? l : Math.min(l, Math.max(0, num(q(n)) - (cum['m|' + n] || 0))); if (t > 0) a[n] = baR(t); l -= t; }); return a; })()); Object.keys(al).forEach(n => { cum['m|' + n] = (cum['m|' + n] || 0) + num(al[n]); }); }); });
   const mats = []; h.mats.forEach(r => { const al = r.x.al || r._al, u = isW(r.m) ? 'kg' : useUnit(r.m), tot = isW(r.m) ? weightOf(r.m, r.b.數量) || 0 : num(r.b.數量) * useFactor(r.m), l = remQty(r.b) > 0 ? baR(tot - billsOf(r.b).reduce((a, x) => a + billF(r.m, x), 0)) : 0, k = r.u ? billF(r.m, r.x) / r.u : 1, rt = num(r.x.r) || 1, ns = Object.keys(al).sort(ctCmp); ns.forEach((n, j) => mats.push({ no: n, cat: grp(r.m), name: r.m.名稱, spec: r.m.規格, at: r.b.進場日期, q: al[n], full: baR(num(al[n]) * k), r: rt, nt: r.x.nt || '', bk: rt === 1 ? baR(num(al[n]) * (1 - k)) : 0, u: u, note: [r.x.al ? '' : '原請款未拆項次', j === ns.length - 1 && l > 0.01 ? '本批剩 ' + fmtN(l) + ' ' + u + ' 未請款' : ''].filter(Boolean).join('；') })); });
   const pl = n => { const g = wbGroups().find(x => x.nos.indexOf(n) >= 0); return g ? baShort(g.places) : ''; };
-  const work = h.work.slice().sort((a, b) => ctCmp(a.項次, b.項次)).map(r => ({ no: r.項次, cat: '', name: ctItem(r.項次) ? ctName(ctItem(r.項次)).replace(/^產品，/, '') : '', spec: '', at: pl(r.項次), q: num(r.數量), u: (ctItem(r.項次) || {}).單位 || '', note: r.備註 }));
-  dlDownload(baSheets('請款清單　' + h.date + '　' + h.no, mats.sort((a, b) => ctCmp(a.no, b.no) || a.at.localeCompare(b.at)), work, baOut(matGroups(), wbGroups()).filter(o => both || o.t === (kd === 'm' ? '材料' : '施工')), both ? '' : kd), (both ? '' : kd === 'm' ? '材料' : '施工') + '請款清單_' + h.date + (h.no ? '_' + h.no.replace(/[\\/:*?"<>|]/g, '') : ''));
+  const work = h.work.slice().sort((a, b) => ctCmp(a.項次, b.項次)).map(r => ({ no: r.項次, cat: baCat(r.項次), name: ctItem(r.項次) ? ctName(ctItem(r.項次)).replace(/^產品，/, '') : '', spec: '', at: pl(r.項次), q: num(r.數量), u: (ctItem(r.項次) || {}).單位 || '', note: r.備註 }));
+  dlDownload(baSheets('請款清單　' + h.date + '　' + h.no, mats, work, baOut(matGroups(), wbGroups()).filter(o => can(o.t === '材料' ? 'billing' : 'billwork'))), '請款清單_' + h.date + (h.no ? '_' + h.no.replace(/[\\/:*?"<>|]/g, '') : ''));
 }
 
 /* ########## 模組｜報表管理：月報表、數據分析 ########## */
