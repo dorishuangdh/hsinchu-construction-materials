@@ -248,6 +248,9 @@ tr.sub td{background:#fbfcfd}
 .bigf #app .small,.bigf #modal .small,.bigf #app small,.bigf #modal small{font-size:16.5px}.bigf #app label,.bigf #modal label{font-size:17px;color:var(--ink)}.bigf #app .inp,.bigf #modal .inp{font-size:19px;min-height:48px}
 .bigf #app .btn,.bigf #modal .btn,.bigf #app .tabs button{font-size:18px;min-height:48px;padding:9px 18px}.bigf #app .btn.sm,.bigf #modal .btn.sm{font-size:17px;min-height:42px;padding:6px 14px}.bigf #app .chip,.bigf #modal .chip{font-size:16px;padding:4px 12px}
 .bigf #app table,.bigf #modal table{font-size:17.5px}.bigf #app table.small,.bigf #modal table.small{font-size:17px}.bigf #app th,.bigf #modal th{font-size:16px}.bigf #app .banner,.bigf #modal .banner{font-size:17px}.bigf .baamt b{font-size:34px}.bigf .basum b{font-size:22px}.bigf #toast div{font-size:18px}.bigf .dlg.wide{max-width:1040px}.bigf input[type=checkbox]{width:24px!important;height:24px!important}
+.unb,.unb b{color:#c81e1e}
+/* 請款頁上方那張卡：維持一般字級 */
+.bigf #app .batop{font-size:15px;--muted:#6b7280}.bigf #app .batop h2{font-size:18px}.bigf #app .batop .small,.bigf #app .batop small{font-size:12.5px}.bigf #app .batop label{font-size:13px;color:var(--muted)}.bigf #app .batop .inp{font-size:15px;min-height:0}.bigf #app .batop .btn{font-size:14px;min-height:0;padding:8px 14px}.bigf #app .batop .tabs button{font-size:14px;min-height:38px;padding:8px 14px}.bigf #app .batop .banner{font-size:15px}.bigf #app .batop .baamt b{font-size:24px}
 .bag{display:grid;grid-template-columns:minmax(0,1fr) 270px auto;gap:12px 22px;align-items:center;border:1px solid #cfd6e2;border-radius:14px;padding:18px 20px;margin-top:14px}.bag .no,.wbg .no{font-size:18px;font-weight:700;color:var(--pri)}.bag .nm{font-size:21px;font-weight:700;line-height:1.4;margin:2px 0 6px}.bag .ds{font-size:17.5px;margin-top:6px;line-height:1.65}
 .ban{display:flex;flex-direction:column;line-height:1.45}.ban .t{font-size:17px}.ban b{font-size:33px;line-height:1.2}.ban b i{font-style:normal;font-size:21px}.ban .m{font-size:22px;font-weight:700;color:#127a43}.ban .s{font-size:16.5px;color:#4b5563}.ban.off{font-size:22px;color:#4b5563}.ban.bad{font-size:18px;font-weight:700;color:var(--bad)}
 #app .bag .bab{border:2px solid var(--pri);color:var(--pri);font-weight:700;min-height:56px;font-size:19px;white-space:nowrap}
@@ -302,7 +305,7 @@ const label = m => m ? m.名稱 + (m.規格 ? '（' + m.規格 + '）' : '') : '
 const vText = o => o ? Object.keys(o).map(k => k + ' ' + fmtN(o[k])).join('、') : '';
 
 let TOKEN = store.get('wm_token') || '';
-const APP_VER = '2026-12-29.28';   // 前端版本
+const APP_VER = '2026-12-30.1';   // 前端版本
 let D = null, IX = null, PAGE = 'stock';
 const UI = { openM: new Set(), openB: new Set(), openR: new Set(), cat: '全部', rcat: '全部', onlyMissing: false, rvFilter: '全部', setTab: 'perm', logType: '全部', rcOnly: true };
 
@@ -418,8 +421,8 @@ function index() {
     const q = num(t.數量), sg = (t.類型 === '領出' || t.類型 === '盤虧' || t.類型 === '退貨') ? -1 : 1;
     s.total += sg * q;
     if (t.分項校正) { s.hasV = true; s.nv = 0; const fo = pj(t.分項校正); if (fo) Object.keys(fo).forEach(k => s.v[k] = (s.v[k] || 0) + num(fo[k])); return; }   // 總盤點的分項校正
-    if (t.分項明細) s.hasV = true;
-    if (!t.分項明細 && isNewTxn(t.異動ID)) s.nv += sg * q;   // 之後只扣總數、沒記分項的異動
+    const vt = String(t.分項明細 || '').trim(); if (vt) s.hasV = true;   // 儲存格只有空白＝沒有分項
+    if (!vt && isNewTxn(t.異動ID)) s.nv += sg * q;   // 之後只扣總數、沒記分項的異動
     if (t.類型 === '盤盈' || t.類型 === '盤虧') { const o2 = pj(t.分項明細); if (o2) Object.keys(o2).forEach(k => s.v[k] = (s.v[k] || 0) + sg * num(o2[k])); return; }   // 盤點調整：只改庫存（含分項），不算進場／領用
     if (t.類型 === '退貨') s.inQ -= q;                     // 退給廠商：扣回已進場數量，不算領用
     else if (t.類型 === '退料') s.outQ -= q;               // 餘料退回庫存：沖回領用量，不算進場
@@ -561,7 +564,15 @@ function usedVOf(t, m) {
 }
 /** 期初補登沒填實際使用量時：卷數 × 換算係數（例：69 卷 ＝ 6900 m） */
 const allocRho = mid => useFactor(IX.mat[mid]);
-function usedOf(t, m) { if (t.類型 === '區域分配' && !(num(t.實際用量) > 0)) return num(t.數量) > 0 ? num(t.數量) * allocRho(t.物料ID) : 0; const v = usedVOf(t, m); if (v && pj(t.實際用量明細)) return sumObj(v); const u = num(t.實際用量); if (u > 0) return u; const r = slipRatio(t, m); return num(t.數量) * useFactor(m) * (r == null ? 1 : r); }
+/** 補登時沒填實際用量的，一卷算多少：整卷，但合計不超過那些領料實際用掉的量（例：28 卷中有一卷只用 60 m） */
+let AR_CACHE = null;
+function allocUse(mid) {
+  if (!AR_CACHE || AR_CACHE.d !== D) AR_CACHE = { d: D, v: {} }; if (AR_CACHE.v[mid] !== undefined) return AR_CACHE.v[mid];
+  const m = IX.mat[mid], f = useFactor(m); let u = 0, s = 0, q = 0;
+  (IX.tBy[mid] || []).forEach(t => { if (t.類型 === '區域分配') { if (num(t.實際用量) > 0) s += num(t.實際用量); else q += num(t.數量); } else if (t.類型 === '領出' && !String(t.施工地點 || '').trim() && !(t.領料單號 && useNeeds(m))) u += usedOf(t, m); });
+  return (AR_CACHE.v[mid] = q > 0 ? Math.min(f, Math.max(0, (u - s) / q)) : f);
+}
+function usedOf(t, m) { if (t.類型 === '區域分配' && !(num(t.實際用量) > 0)) return num(t.數量) > 0 ? num(t.數量) * allocUse(t.物料ID) : 0; const v = usedVOf(t, m); if (v && pj(t.實際用量明細)) return sumObj(v); const u = num(t.實際用量); if (u > 0) return u; const r = slipRatio(t, m); return num(t.數量) * useFactor(m) * (r == null ? 1 : r); }
 /** 現場餘料（依工地；未指定工地＝全部工地）＝ Σ扣料換算量 − Σ實際使用量 */
 function leftoverOf(mid, site) {
   const m = IX.mat[mid], f = useFactor(m), r = { total: 0, v: {} };
@@ -3572,7 +3583,7 @@ PAGES.progress = function () {
   if (!UI.pgC || cats.indexOf(UI.pgC) < 0) UI.pgC = cats[0] || '';
   const c = UI.pgC, q = (UI.pgQ || '').trim();
   const all = PA.cats.map(x => x.s), overall = PA.overall;
-  let h = '<div class="card"><div class="row"><h2 style="margin:0">施工進度</h2><span class="sp"></span><span class="small muted">只列主材。進度＝已施工量 ÷（合約數量＋工聯單數量）（已施工量＝施工紀錄的實際使用量＋期初區域用量補登）</span></div>' +
+  let h = '<div class="card"><div class="row"><h2 style="margin:0">施工進度</h2><span class="sp"></span><span class="small muted">只列主材。進度＝已施工量 ÷（合約數量＋工聯單數量）（已施工量＝施工紀錄的實際使用量）</span></div>' +
     progTop(overall, cats.filter(x => x !== WCAT).map(inCat)) +
     '<div class="pg-cats">' + cats.map((x, k) => { const s = all[k];
       return '<button class="pg-cat' + (x === c && !q ? ' on' : '') + '" onclick="UI.pgC=\'' + esc(x) + '\';UI.pgQ=\'\';render()"><div class="row" style="flex-wrap:nowrap"><b>' + esc(catLabel(x)) + '</b><span class="sp"></span><b>' + pctTxt(s.avg) + '</b></div>' + progBar(s.avg) +
@@ -5217,7 +5228,7 @@ PAGES.billing = () => baPage('m');
 PAGES.billwork = () => baPage('w');
 function baPage(kd) {
   const tab = UI.wbT === 'done' ? 'done' : 'todo', H = baHist(kd);
-  return '<div class="card"><div class="row"><h2 style="margin:0">' + (kd === 'm' ? '材料請款申請' : '施工請款申請') + '</h2></div>' +
+  return '<div class="card batop"><div class="row"><h2 style="margin:0">' + (kd === 'm' ? '材料請款申請' : '施工請款申請') + '</h2></div>' +
     '<div class="tabs" style="margin:10px 0 0"><button class="' + (tab === 'todo' ? 'on' : '') + '" onclick="UI.wbT=\'\';render()">申請請款</button><button class="' + (tab === 'done' ? 'on' : '') + '" onclick="UI.wbT=\'done\';render()">已請款 ' + H.length + ' 次</button></div>' +
     (tab === 'done' ? '</div>' + baDoneHtml(H) : baTodoHtml(kd));
 }
@@ -5240,14 +5251,14 @@ function baResult(kind, x) {
 const baTag = x => !x.bs ? '' : (x.r < 1 ? '<span class="chip warn">送審審核中・打八折</span>' : '<span class="chip ok">送審已核准・全請</span>') + (x.r === 1 && x.held > 0.01 ? '<span class="chip pri">含可補請 ' + fmtN(x.held) + ' ' + esc(x.u) + '</span>' : '');
 function baCard(kind, x) {
   const u = esc(x.u), nb = x.bs ? x.sel.length : 0;
-  return '<div class="bag" data-g="' + kind + '|' + esc(x.key) + '"><div class="bat"><div class="no">第 ' + esc(x.nos.join('、')) + ' 項</div><div class="nm">' + esc(qName(x.nos)) + '</div><div>' + baTag(x) + '</div><div class="ds">' + (x.bs ? '未請款 <b>' + fmtN(x.avail) + ' ' + u + '</b>' + (x.bs.length > 1 ? '，選了 ' + nb + '／' + x.bs.length + ' 批' : '') : '查驗完成 ' + fmtN(x.pass) + '，未請款 <b>' + fmtN(x.has) + ' ' + u + '</b>' + (x.places.length ? '<br>' + esc(x.places.join('、')) : '')) + '<br>合約還能請 <b>' + (x.limited ? fmtN(x.room) + ' ' + u : '依實際施工') + '</b></div></div>' + baResult(kind, x) + '<button class="btn bab" onclick="baOpen(\'' + kind + '\',\'' + esc(x.key) + '\')">填寫數量</button></div>';
+  return '<div class="bag" data-g="' + kind + '|' + esc(x.key) + '"><div class="bat"><div class="no">第 ' + esc(x.nos.join('、')) + ' 項</div><div class="nm">' + esc(qName(x.nos)) + '</div><div>' + baTag(x) + '</div><div class="ds">' + (x.bs ? '<span class="unb">未請款 <b>' + fmtN(x.avail) + ' ' + u + '</b></span>' + (x.bs.length > 1 ? '，選了 ' + nb + '／' + x.bs.length + ' 批' : '') : '查驗完成 ' + fmtN(x.pass) + '，<span class="unb">未請款 <b>' + fmtN(x.has) + ' ' + u + '</b></span>' + (x.places.length ? '<br>' + esc(x.places.join('、')) : '')) + '<br>合約還能請 <b>' + (x.limited ? fmtN(x.room) + ' ' + u : '依實際施工') + '</b></div></div>' + baResult(kind, x) + '<button class="btn bab" onclick="baOpen(\'' + kind + '\',\'' + esc(x.key) + '\')">填寫數量</button></div>';
 }
 function baOpen(kind, key) { BAF = { k: kind, key: key, was: baSnap() }; baFormDraw(); }
 function baFormDraw() {
   const F = BAF, x = F && baFind(F.k, F.key); if (!x) { BAF = null; return closeModal(); }
   const u = esc(x.u), two = x.bs && uniq(x.bs.map(y => y.m.物料ID)).length > 1, y0 = ($('#modal .ov') || {}).scrollTop || 0;
   openModal('<div class="wbg" data-k="' + F.k + '|' + esc(x.key) + '"><div class="no">第 ' + esc(x.nos.join('、')) + ' 項</div><h2>' + esc(qName(x.nos)) + '</h2><div class="row">' + baTag(x) + (x.bs ? '<button class="btn sm" onclick="baApAsk(\'' + esc(x.key) + '\',' + (x.r < 1) + ')">' + (x.r < 1 ? '標記已核准' : '改回審核中') + '</button>' : '') + '</div>' +
-    (x.bs ? '<h3>選擇這次要請的進場批次</h3>' + (x.bs.length > 2 ? '<div class="row"><button class="btn sm" onclick="baAll(\'' + esc(x.key) + '\',true)">全選</button><button class="btn sm" onclick="baAll(\'' + esc(x.key) + '\',false)">全不選</button></div>' : '') + x.bs.map(y => { const id = y.b.批次ID, on = !BA.off.has(id); return '<div class="bbt' + (on ? ' on' : '') + '"><label><input type="checkbox"' + (on ? ' checked' : '') + ' onchange="baBatch(\'' + id + '\',this.checked,\'' + esc(x.key) + '\')"><span><b>' + esc(y.b.進場日期.slice(5).replace('-', '/')) + ' 進場</b>' + (two ? '<br>' + esc(label(y.m)) : '') + '<br>可請 ' + fmtN(y.remU) + ' ' + u + (x.u !== y.m.單位 ? '（' + fmtN(baR(y.W ? y.remU / y.tot * num(y.b.數量) : y.remU / useFactor(y.m))) + ' ' + esc(y.m.單位) + '）' : '') + '</span></label>' + (x.bs.length > 1 && on ? '<div class="pt"><label for="bq_' + id + '">這批最多請</label><input class="inp" id="bq_' + id + '" type="number" min="0" step="any" inputmode="decimal" data-q="' + id + '" placeholder="全部" value="' + esc((BA.q || {})[id] || '') + '" onchange="baPart(\'' + id + '\',this.value,' + y.remU + ',\'' + esc(x.key) + '\')"><span>' + u + '</span></div>' : '') + '<div class="bt" data-b="' + id + '"></div></div>'; }).join('') : '<p>查驗完成 ' + fmtN(x.pass) + '，已請款 ' + fmtN(x.done) + '，未請款 <b>' + fmtN(x.has) + ' ' + u + '</b></p>') +
+    (x.bs ? '<h3>選擇這次要請的進場批次</h3>' + (x.bs.length > 2 ? '<div class="row"><button class="btn sm" onclick="baAll(\'' + esc(x.key) + '\',true)">全選</button><button class="btn sm" onclick="baAll(\'' + esc(x.key) + '\',false)">全不選</button></div>' : '') + x.bs.map(y => { const id = y.b.批次ID, on = !BA.off.has(id); return '<div class="bbt' + (on ? ' on' : '') + '"><label><input type="checkbox"' + (on ? ' checked' : '') + ' onchange="baBatch(\'' + id + '\',this.checked,\'' + esc(x.key) + '\')"><span><b>' + esc(y.b.進場日期.slice(5).replace('-', '/')) + ' 進場</b>' + (two ? '<br>' + esc(label(y.m)) : '') + '<br>可請 ' + fmtN(y.remU) + ' ' + u + (x.u !== y.m.單位 ? '（' + fmtN(baR(y.W ? y.remU / y.tot * num(y.b.數量) : y.remU / useFactor(y.m))) + ' ' + esc(y.m.單位) + '）' : '') + '</span></label>' + (x.bs.length > 1 && on ? '<div class="pt"><label for="bq_' + id + '">這批最多請</label><input class="inp" id="bq_' + id + '" type="number" min="0" step="any" inputmode="decimal" data-q="' + id + '" placeholder="全部" value="' + esc((BA.q || {})[id] || '') + '" onchange="baPart(\'' + id + '\',this.value,' + y.remU + ',\'' + esc(x.key) + '\')"><span>' + u + '</span></div>' : '') + '<div class="bt" data-b="' + id + '"></div></div>'; }).join('') : '<p>查驗完成 ' + fmtN(x.pass) + '，已請款 ' + fmtN(x.done) + '，<span class="unb">未請款 <b>' + fmtN(x.has) + ' ' + u + '</b></span></p>') +
     '<h3>登記數量' + (x.bs && x.r < 1 ? '（填全請數量，系統自動打八折）' : '') + '</h3>' + (x.byP ? '<p>已先填單價高的項次，可以修改。</p>' : '') + x.rows.map(r => { const id = esc(r.k.replace('|', '_')); return '<div class="bqn"><label for="' + id + '"><b>第 ' + esc(r.no) + ' 項</b><span>' + (r.c ? '合約 ' + fmtN(r.c) + '，已請 ' + fmtN(r.a) + '，還能請 <b>' + fmtN(r.left) + '</b>' : x.limited ? '<span style="color:var(--bad)">合約數量未填，請先到合約項次補上</span>' : '已請 ' + fmtN(r.a)) + '</span></label><div class="pt"><input class="inp" id="' + id + '" type="number" min="0" step="any" inputmode="decimal" value="' + esc(baVal(r)) + '" oninput="BA.v[\'' + esc(r.k) + '\']=this.value;baSync()"><span>' + u + '</span></div></div>'; }).join('') +
     '<div class="er"></div><div class="nx"></div><div class="bft"><span class="qk"></span><button class="btn" onclick="baFormEnd(0)">取消</button><button class="btn" onclick="baFormReset()">恢復預填</button><button class="btn" onclick="baFormNone()">這次不請</button><button class="btn pri" id="baOk" onclick="baFormEnd(1)">完成</button></div></div>', true);
   $('#modal .ov').scrollTop = y0; $('#modal .ov').onclick = e => { if (e.target === e.currentTarget) baFormEnd(0); }; baSync();
@@ -5539,15 +5550,15 @@ PAGES.settings = function () {
   let body = '';
   if (t === 'perm') {
     const roles = (D.roles || ['管理員', '一般']).filter(r => r !== '管理員');
-    body = '<p class="muted small">「公開」：任何拿到連結的人不需登入即可觀看與操作。「所有登入帳號」：任何角色登入後都能使用。「指定角色」：只有勾選的角色看得到這一頁（沒權限的頁面不會出現在選單）。管理員可進入所有頁面；系統設定只限管理員。角色可在「帳號管理」新增。</p>' +
+    body = '<p class="muted small">「公開」：任何拿到連結的人不需登入就能看，只有施工進度、庫存與材料、進場與施工紀錄表可以選。「所有登入帳號」：任何角色登入後都能使用。「指定角色」：只有勾選的角色看得到這一頁（沒權限的頁面不會出現在選單）。管理員可進入所有頁面；系統設定只限管理員。「單價與金額」只能指定角色，沒勾選就只有管理員看得到。角色可在「帳號管理」新增。</p>' +
       '<div class="tbl"><table><thead><tr><th>頁面</th><th>開放對象</th><th>指定角色</th><th>此頁連結</th></tr></thead><tbody>' +
       D.pages.filter(p => p.id !== 'settings').map(p => {
         const mode = p.perm === '公開' ? 'pub' : String(p.perm).indexOf('角色:') === 0 ? 'role' : 'all';
         const sel = mode === 'role' ? String(p.perm).slice(3).split(',') : [];
         return '<tr><td>' + esc(p.name) + '</td><td><select class="inp perm" data-id="' + p.id + '" style="width:auto" onchange="this.closest(\'tr\').querySelector(\'.prole\').classList.toggle(\'hide\',this.value!==\'role\')">' +
-          [['pub', '公開'], ['all', '所有登入帳號'], ['role', '指定角色']].map(x => '<option value="' + x[0] + '"' + (x[0] === mode ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select></td>' +
+          [['pub', '公開'], ['all', '所有登入帳號'], ['role', '指定角色']].filter(x => p.roleOnly ? x[0] === 'role' : x[0] !== 'pub' || p.open !== false || mode === 'pub').map(x => '<option value="' + x[0] + '"' + (x[0] === mode ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select></td>' +
           '<td><div class="prole row' + (mode === 'role' ? '' : ' hide') + '" style="gap:10px">' + roles.map(r => '<label class="chk" style="margin:0;font-size:13.5px"><input type="checkbox" value="' + esc(r) + '"' + (sel.indexOf(r) >= 0 ? ' checked' : '') + '> ' + esc(r) + '</label>').join('') + '</div></td>' +
-          '<td><input class="inp small" readonly value="' + esc(pageUrl(p.id)) + '" onclick="this.select();copyText(this.value)"></td></tr>';
+          '<td>' + (p.roleOnly ? '' : '<input class="inp small" readonly value="' + esc(pageUrl(p.id)) + '" onclick="this.select();copyText(this.value)">') + '</td></tr>';
       }).join('') +
       '</tbody></table></div><div class="row end" style="margin-top:12px"><button class="btn pri" onclick="savePerms()">儲存權限</button></div>';
   } else if (t === 'user') {
@@ -5614,6 +5625,7 @@ async function savePerms() {
     else if (s.value === 'all') perms[s.dataset.id] = '需登入';
     else {
       const rs = Array.from(s.closest('tr').querySelectorAll('.prole input:checked')).map(i => i.value);
+      if (!rs.length && s.dataset.id === 'money') rs.push('管理員');
       if (!rs.length) bad = D.pages.find(p => p.id === s.dataset.id).name;
       perms[s.dataset.id] = '角色:' + rs.join(',');
     }
